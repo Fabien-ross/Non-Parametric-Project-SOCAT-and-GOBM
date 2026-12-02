@@ -118,11 +118,21 @@ library(viridis)
 
 # Thin Plate Regression Spline
 gam_fit <- gam(
-  fco2 ~ s(lon, lat, time, bs = "tp", k = 100) + s(time, bs = "tp", k = 30),
+  fco2 ~ s(lon, lat, bs = "tp", k = 100) + s(time, bs = "tp", k = 30),
   data = floored_socat,
   method = "REML"
 )
 summary(gam_fit)
+
+plot(
+  gam_fit,
+  select = 1,
+  scheme = 2,
+  too.far = 0.1,
+  main = "Spatial smooth of surface ocean fCO2"
+)
+
+
 
 full_grid_half_time <- expand.grid(
   lon = lon[[1]],
