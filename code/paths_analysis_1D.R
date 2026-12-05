@@ -1,7 +1,6 @@
-#@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
-#@@@ PATH ANALYSIS (seasonal trend and etc.) @@@@
-#@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
-
+#@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+#@@@@@@@@@@@@@@@@@@@@@@@@@@@@ PATH ANALYSIS @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+#@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
 setwd("C:/Users/ROSSET/Documents/Docs/Polimi/Stats/Project")
 
 library(data.table)
@@ -28,7 +27,7 @@ socat_paths <- socat_paths %>%
   filter(as.Date(date) >= as.Date("2004-12-31"))
 
 #@@@@@@@@@@@@@@@@@ PATH, VAR SELECTION | VISUALIZATION OF THE DATA
-path_id = "Path 2"
+path_id = "Path 1"
 y_var <- "fco2"
 
 #@@@ HISTOGRAM OF MEASURES
@@ -125,11 +124,11 @@ ggplot(plot_data, aes(
     axis.text.x = element_text(angle = 45, hjust = 1)
   )
 
-#@@@@@@@@@@@@@@@@@ SPLINE TRANSFORMATION
 
-library(fda)
-
-get_fco2_matrix <- function(path_id, k) {
+#@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+#@@@@@@@@@@@@@@@@@@@@@@ DATA CONSTRUCTION & SELECTION @@@@@@@@@@@@@@@@@@@@@@@
+#@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+create_fco2_space_time_df <- function(path_id, k) {
   
   df <- socat_paths %>%
     filter(as.Date(date) >= as.Date("2006-12-31")) %>%
@@ -157,86 +156,502 @@ get_fco2_matrix <- function(path_id, k) {
 }
 
 # Example
-fco2_df <- get_fco2_matrix("Path 1", 70)
+min_nb_obs <- 70
+fco2_space_time_df <- create_fco2_space_time_df(path_id, min_nb_obs)
 
-head(fco2_df)
-dim(fco2_df)
-
-# Basis interpolation of data (smoothing)
+# Define time span as a continuum
 time <- as.numeric(
-  as.Date(fco2_df$date) - min(as.Date(fco2_df$date))
+  as.Date(fco2_space_time_df$date) - min(as.Date(fco2_space_time_df$date))
 )
 
-y <- as.matrix(fco2_df[, -1])
-storage.mode(y) <- "numeric"
+par(mfrow=c(1,1))
+#@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+#@@@@@@@@@@@@@@@@@@@@@@@@@ GAM ANALYSIS (RAW DATA) @@@@@@@@@@@@@@@@@@@@@@@@@@
+#@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+library(mgcv)
 
-# Define basis
-basis.1 <- create.fourier.basis(
-  rangeval = range(time),
-  nbasis = 41
+seasonal_df <- socat_paths %>%
+  filter(as.Date(date) >= as.Date("2006-12-31")) %>%
+  filter(as.Date(date) <= as.Date("2019-12-31")) %>%
+  dplyr::filter(.data$path_id == path_id) %>%
+  dplyr::mutate(date = as.Date(date)) %>%
+  dplyr::select(date, rank, fco2) %>%
+  filter(rank %in% names(fco2_space_time_df))
+
+seasonal_df$time <- as.numeric(seasonal_df$date - min(seasonal_df$date)) # time index
+seasonal_df$dayofyear <- yday(seasonal_df$date) # 1 to 366
+sort(unique(seasonal_df$rank)) # ranks that have enough measures
+
+############################# GAM with no interactions
+gam_seasonal_raw <- gam(
+  fco2 ~
+    s(rank, bs = "cr", k = 4) +      # spatial dependency
+    s(time, bs = "cr", k = 10) +     # time trend
+    s(dayofyear, bs = "cc", k = 10), # seasonality ("cc" means "cyclic cubic splines")
+  data = seasonal_df,
+  method = "REML",
+  knots = list(dayofyear = c(0.5, 366.5))
+)
+summary(gam_seasonal_raw)
+plot(gam_seasonal_raw, pages = 1, shade = TRUE)
+
+############################# GAM with interactions
+gam_seasonal_raw_full <- gam(
+  fco2 ~
+    s(rank, bs = "cr", k = 4) +        # spatial dependency
+    s(time, bs = "cr", k = 10) +       # time trend
+    s(dayofyear, bs = "cc", k = 10) +  # seasonality
+    ti(dayofyear, rank,                # interaction space/seasonality
+       bs = c("cc", "cr"),
+       k = c(10, 10)) +
+    ti(time, dayofyear,                # interaction time/seasonality     
+       bs = c("cr", "cc"),
+       k = c(10, 10)),
+  data = seasonal_df,
+  method = "REML",
+  knots = list(dayofyear = c(0.5, 366.5))
+)
+summary(gam_seasonal_raw_full)
+plot(gam_seasonal_raw_full, pages = 1, shade = TRUE)
+
+par(mfrow=c(1,1))
+############################# APPLICATION & PREDICTION ON DATA
+
+# Predictions from GAM
+seasonal_df$predicted <- predict(
+  gam_seasonal_raw_full,
+  newdata = seasonal_df,
+  type = "response"
 )
 
-basis.2 <- create.bspline.basis(
-  rangeval = range(time),
-  nbasis = 40,
-  norder = 4
-)
+# Calculate spatial mean for each measurement date
+mean_trend <- seasonal_df %>%
+  group_by(time) %>%
+  summarise(
+    mean_fco2 = mean(fco2, na.rm = TRUE),
+    mean_predicted = mean(predicted, na.rm = TRUE),
+    .groups = "drop"
+  )
 
-basis.3 <- create.bspline.basis(
-  rangeval = range(time),
-  nbasis = 20,
-  norder = 4
-)
+### PLOT
+ggplot() +
+  geom_line(
+    data = seasonal_df,
+    aes(x = time, y = fco2, group = rank),
+    colour = "grey70",
+    alpha = 0.3
+  ) +
+  geom_line(
+    data = mean_trend,
+    aes(x = time, y = mean_fco2, colour = "Spatial mean"),
+    linewidth = 0.8
+  ) +
+  geom_line(
+    data = mean_trend,
+    aes(x = time, y = mean_predicted, colour = "GAM prediction"),
+    linewidth = 1.2
+  ) +
+  scale_colour_manual(
+    values = c("Spatial mean" = "black", "GAM prediction" = "red")
+  ) +
+  labs(
+    x = "Time",
+    y = expression(CO[2]~flux),
+    title = "CO2 flux along the path",
+    subtitle = "Grey: individual pixels",
+    colour = NULL
+  ) +
+  ylim(200, 500) +
+  theme_classic() +
+  theme(
+    legend.position = c(0.98, 0.98),
+    legend.justification = c(1, 1),
+    legend.background = element_rect(fill = "white", colour = "grey80")
+  )
 
-chosen_basis <- basis.1
+############################# SEASONALITY & TREND EXTRACTION
 
-# Define roughness penalty
-fdPar_obj <- fdPar(
-  fdobj = chosen_basis,
-  Lfdobj = 2,
-  lambda = 1e4
-)
+# Extract the value of each term of the GAM model
+term_mat <- predict(gam_seasonal_raw_full, type = "terms")
 
-# Fit each pixel independently
-fd_list <- lapply(seq_len(ncol(y)), function(j) {
-  
-  valid <- is.finite(y[, j])
-  
-  if (sum(valid) < 15) return(NULL)
-  
-  smooth.basis(
-    argvals = time[valid],
-    y = y[valid, j],
-    fdParobj = fdPar_obj
-  )$fd
+# Calculate components
+seasonal_df$trend_only <-                         # Trend only
+  coef(gam_seasonal_raw_full)[["(Intercept)"]] +
+  term_mat[, "s(time)"]
+
+seasonal_df$seasonality_only <-                   # Seasonality only
+  coef(gam_seasonal_raw_full)[["(Intercept)"]] +
+  term_mat[, "s(dayofyear)"]
+
+seasonal_df$trend_and_seasonality <-              # Both trend and seasonality
+  coef(gam_seasonal_raw_full)[["(Intercept)"]] +
+  term_mat[, "s(time)"] +
+  term_mat[, "s(dayofyear)"]
+
+### PLOT
+plot_df <- seasonal_df %>%
+  dplyr::select(time, trend_only, seasonality_only,
+                trend_and_seasonality) %>%
+  pivot_longer(
+    cols = -time,
+    names_to = "component",
+    values_to = "fco2"
+  )
+ggplot(plot_df, aes(x = time, y = fco2, colour = component)) +
+  geom_line(aes(linewidth = component)) +
+  scale_linewidth_manual(
+    values = c(
+      "trend_only" = 0.8,
+      "seasonality_only" = 0.8,
+      "trend_and_seasonality" = 1.2
+    ),
+    guide = "none"
+  ) +
+  scale_colour_manual(
+    values = c(
+      "trend_only" = "#2878B5",
+      "seasonality_only" = "#E69F00",
+      "trend_and_seasonality" = "#239B56"
+    ),
+    labels = c(
+      "trend_only" = "Long-term trend",
+      "seasonality_only" = "Seasonality",
+      "trend_and_seasonality" = "Trend + seasonality"
+    )
+  ) +
+  labs(
+    x = "Time",
+    y = expression(CO[2]~flux),
+    colour = NULL,
+    title = expression("GAM decomposition of " ~ CO[2] ~ " flux"),
+    subtitle = "Estimated temporal and seasonal components"
+  ) +
+  theme_classic(base_size = 13) +
+  theme(
+    legend.position = "bottom",
+    legend.text = element_text(size = 11),
+    plot.title = element_text(face = "bold"),
+    panel.grid.minor = element_blank()
+  )
+
+par(mfrow=c(1,1))
+#@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+#@@@@@@@@@@@@@@@@@@@@@@@@@@ SPLINE TRANSFORMATION @@@@@@@@@@@@@@@@@@@@@@@@@@@
+#@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+
+library(imputeTS)
+library(fda)
+############################# FCO2 INTERPOLATION of NA values
+
+# DATA
+y <- as.matrix(fco2_space_time_df[, -1])
+y_complete <- apply(y, 2, function(x) {
+  na_interpolation(x, option = "spline")
 })
 
-# Keep successfully fitted pixels
-valid_pixels <- which(!sapply(fd_list, is.null))
+# View interpolation for one curve
+i <- 2
 
-fd_list <- fd_list[valid_pixels]
+plot(time, y[, i],
+     type = "p",
+     pch = 16,
+     col = "blue",
+     ylim = range(y_complete, na.rm = TRUE),
+     main = paste("Curve", i),
+     xlab = "Time",
+     ylab = "Observed values")
 
-# Combine functional curves
-fd_combined <- fd(
-  coef = do.call(cbind, lapply(fd_list, coef)),
-  basis = chosen_basis
+lines(time, y_complete[, i],
+      col = "red", lwd = 2)
+
+legend("topright",
+       legend = c("Observed", "Interpolated curve"),
+       col = c("blue", "red"),
+       pch = c(16, NA),
+       lty = c(NA, 1))
+
+par(mfrow=c(1,1))
+############################# BASIS
+
+basis.1 <- create.fourier.basis(
+  rangeval = range(time),
+  nbasis = 15
 )
 
-# Plot
-plot.fd(
-  fd_combined,
-  main = "Penalized B-spline evolution of fCO2",
-  xlab = "Time (days)",
-  ylab = "fCO2"
+basis.2 <- create.fourier.basis(
+  rangeval = range(time),
+  nbasis = as.integer(min_nb_obs/2)
 )
 
-pca <- pca.fd(fd_combined,nharm=5,centerfns=TRUE)
-plot(cumsum(pca$values)[1:35]/sum(pca$values),xlab='j',ylab='CPV',ylim=c(0.8,1))
+basis.3 <- create.fourier.basis(
+  rangeval = range(time),
+  nbasis = min_nb_obs-1
+)
 
-layout(cbind(1,2))
-plot(pca$harmonics[3,],col=1,ylab='FPC1',ylim=c(-0.1,0.08))
-abline(h=0,lty=2)
-plot(pca$harmonics[4,],col=2,ylab='FPC2',ylim=c(-0.1,0.08))
+par(mfrow=c(1,1))
+############################# UNPENALIZED SPLINES
+
+time_span <- 0:4717
+
+SP_1 <- Data2fd(y = y_complete,argvals = time, basisobj = basis.1)
+SP_2 <- Data2fd(y = y_complete,argvals = time, basisobj = basis.2)
+SP_3 <- Data2fd(y = y_complete,argvals = time, basisobj = basis.3)
+
+fco2_splines_1 <- eval.fd(time_span, SP_1)
+fco2_splines_2 <- eval.fd(time_span, SP_2)
+fco2_splines_3 <- eval.fd(time_span, SP_3)
+
+to_plot <- fco2_splines_3
+matplot(
+  time_span,
+  to_plot,
+  type = "l",
+  lty = 1,
+  xlab = "Time",
+  ylab = "CO2 flux",
+  ylim=c(200, 500)
+)
+
+par(mfrow=c(1,1))
+############################# PENALIZED SPLINES
+lambda <- 1e5 # strong smoothing
+fdPar_obj_1 <- fdPar(fdobj = basis.1, Lfdobj = 2, lambda = lambda)
+fdPar_obj_2 <- fdPar(fdobj = basis.2, Lfdobj = 2, lambda = lambda)
+fdPar_obj_3 <- fdPar(fdobj = basis.3, Lfdobj = 2, lambda = lambda)
+
+SP_pen_1 <- smooth.basis(time, y_complete, fdPar_obj_1)
+SP_pen_2 <- smooth.basis(time, y_complete, fdPar_obj_2)
+SP_pen_3 <- smooth.basis(time, y_complete, fdPar_obj_3)
+
+fco2_splines_pen_1 <- eval.fd(time_span, SP_pen_1$fd, Lfd=0)
+fco2_splines_pen_2 <- eval.fd(time_span, SP_pen_2$fd, Lfd=0)
+fco2_splines_pen_3 <- eval.fd(time_span, SP_pen_3$fd, Lfd=0)
+
+to_plot_pen <- fco2_splines_pen_3
+matplot(
+  time_span,
+  to_plot_pen,
+  type = "l",
+  lty = 1,
+  xlab = "Time",
+  ylab = "CO2 flux"
+)
+
+par(mfrow=c(1,1))
+############################# VISUAL COMPARISON TO DATA
+library(fields)
+
+par(mfrow=c(2,3))
+plot.fd(SP_pen_1$fd, ylim=c(200, 500))
+lines(mean.fd(SP_pen_1$fd),lwd=3)
+
+plot.fd(SP_pen_2$fd, ylim=c(200, 500))
+lines(mean.fd(SP_pen_2$fd),lwd=2)
+
+plot.fd(SP_pen_3$fd, ylim=c(200, 500))
+lines(mean.fd(SP_pen_3$fd),lwd=2)
+
+# covariance
+image.plot(time,time,(cor(t(eval.fd(time, SP_pen_1$fd)))[1:length(time),])) 
+image.plot(time,time,(cor(t(eval.fd(time, SP_pen_2$fd)))[1:length(time),]))
+image.plot(time,time,(cor(t(eval.fd(time, SP_pen_3$fd)))[1:length(time),]))
+theme_classic()
+
+par(mfrow=c(1,1))
+############################# FPCA
+fd_chosen <- SP_pen_2$fd
+
+fpca_splines <- pca.fd(fd_chosen,nharm=10,centerfns=TRUE)
+plot(cumsum(fpca_splines$values)[1:35]/sum(fpca_splines$values),xlab='j',ylab='CPV',ylim=c(0.8,1))
+
+par(mfrow=c(2,2))
+plot(fpca_splines$harmonics[1,],col=2,ylab='FPC1',ylim=c(-0.1,0.08))
+abline(h = 0, lty = 2)
+plot(fpca_splines$harmonics[2,],col=2,ylab='FPC2',ylim=c(-0.1,0.08))
+plot(fpca_splines$harmonics[3,],col=2,ylab='FPC3',ylim=c(-0.1,0.08))
+plot(fpca_splines$harmonics[4,],col=2,ylab='FPC4',ylim=c(-0.1,0.08))
+
+par(mfrow=c(2,1))
+media <- mean.fd(fd_chosen)
+plot(media,lwd=2,ylim=c(250,420),ylab='fco2',main='PC1')
+lines(media+fpca_splines$harmonics[1,]*sqrt(fpca_splines$values[1]), col=2)
+lines(media-fpca_splines$harmonics[1,]*sqrt(fpca_splines$values[1]), col=3)
+
+plot(media,lwd=2,ylim=c(250,420),ylab='fco2',main='PC2')
+lines(media+fpca_splines$harmonics[2,]*sqrt(fpca_splines$values[2]), col=2)
+lines(media-fpca_splines$harmonics[2,]*sqrt(fpca_splines$values[2]), col=3)
+
+
+par(mfrow=c(1,1))
+############################# CENTERING (removes trend and seasonality)
+
+SP_centered <- fd(
+  coef = sweep(fd_chosen$coefs, 1, fpca_splines$meanfd$coefs[, 1], "-"),
+  basis = fd_chosen$basis
+)
+centered_values <- eval.fd(time_span, SP_centered)
+
+par(mfrow=c(1,2))
+matplot(
+  time_span,
+  to_plot_pen,
+  type = "l",
+  lty = 1,
+  xlab = "Time",
+  ylab = "CO2 flux (centered)"
+)
+matplot(
+  time_span,
+  centered_values,
+  type = "l",
+  lty = 1,
+  xlab = "Time",
+  ylab = "CO2 flux"
+)
+
+par(mfrow=c(1,1))
+############################# WARPING
+library(fdacluster)
+
+time_val <- seq(0,4717, by=10)
+splines_chosen <- SP_pen_2$fd
+splines_value <- eval.fd(time_val, splines_chosen, Lfd=0)
+
+time_span_matrix <- matrix(time_val,
+                           ncol = dim(splines_value)[2],
+                           nrow = length(time_val))
+
+warping_classes <- c("none", "shift", "dilation", "affine")
+warp_chosen <- 4
+n_clusters <- 4
+withr::with_seed(4, {
+  fda_warping <- fdakmeans(
+    x = t(time_span_matrix),
+    y = t(splines_value),
+    n_clusters = n_clusters,
+    warping_class = warping_classes[warp_chosen],
+    metric = "pearson", # similarity computed as the cosine between the original curves
+    centroid_type = "mean",
+  )
+})
+
+plot(fda_warping)
+
+############################# CLUSTER VISUALIZATION
+ranks <- as.integer(dimnames(splines_value)[[2]])
+clusters <- fda_warping$memberships
+results_df <- data.frame(
+  rank = ranks,
+  cluster = clusters
+)
+
+cluster_map_df <- results_df %>%
+  dplyr::select(rank, cluster) %>%
+  left_join(
+    socat_paths %>% filter(path_id == .env$path_id) %>% dplyr::select(rank, lon, lat),
+    by = "rank"
+  ) %>%
+  dplyr::select(rank, lon, lat, cluster) %>%
+  distinct() %>%
+  arrange(rank)
+
+ggplot(cluster_map_df, aes(x = lon, y = lat, fill = factor(cluster))) +
+  geom_tile() +
+  geom_tile(
+    data = missing_pixels,
+    aes(x = lon, y = lat),
+    fill = "orange"
+  ) +
+  scale_fill_viridis_d(
+    name = "Cluster",
+    option = "D"
+  ) +
+  coord_fixed() +
+  labs(
+    x = "Longitude",
+    y = "Latitude",
+    title = "Spatial distribution of clusters"
+  ) +
+  theme_bw()
+
+
+#@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+#@@@@@@@@@@@@@@@@@@@@@@@@@@@@ DEPTH MEASURES @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+#@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+library(roahd)
+
+time_val <- seq(0,4717, by=10)
+splines_chosen <- SP_pen_2$fd
+splines_value <- eval.fd(time_val, splines_chosen, Lfd=0)
+ranks <- as.integer(dimnames(splines_value)[[2]])
+
+band_depth <- BD(Data = t(splines_value))
+modified_band_depth <- MBD(Data = t(splines_value))
+
+depth_summary <- data.frame(
+  rank_id = ranks,
+  BD = band_depth,
+  MBD = modified_band_depth
+)
+
+c(
+  distinct_BD = length(unique(band_depth)),
+  distinct_MBD = length(unique(modified_band_depth))
+)
+
+head(depth_summary[order(-depth_summary$MBD), ], 6)
+
+# Median curve
+
+splines_fData <- fData(
+  grid = time_val,
+  values = t(splines_value)
+)
+
+# Calculate median curve using MBD
+median_curve <- median_fData(
+  fData = splines_fData,
+  type = "MBD"
+)
+
+matplot(
+  time_val,
+  splines_value,
+  type = "l",
+  lty = 1,
+  xlab = "Time",
+  ylab = "CO2 flux"
+)
+lines(time_val, as.numeric(median_curve$values), col = "black", lwd = 3)
+
+
+############################# MEI / MHI (Modified Epi/Hypograph Index)
+# The time spent by the curves of the sample above/below a given curve.
+
+MEI <- MEI(splines_value)
+MHI <- MHI(splines_value)
+
+
+fb_splines <- fbplot(
+  splines_value,
+  main = "Functional boxplot"
+)
+
+list(
+  magnitude_candidates = fb_magnitude$ID_out,
+  shape_candidates = fb_shape$ID_out
+)
+
+outliergram_splines <- outliergram(
+  splines_fData,
+  main = list("Splines", "Splines outliergram")
+)
+
+
+
+
+
+
 
 
 
