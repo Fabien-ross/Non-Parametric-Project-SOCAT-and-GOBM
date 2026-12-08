@@ -3,7 +3,7 @@
 #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
 
 setwd("C:/Users/ROSSET/Documents/Docs/Polimi/Stats/Project")
-
+setwd("~/Documents/Politecnico di Milano/NS/Non-Parametric-Project-SOCAT-and-GOBM")
 library(data.table)
 library(ggplot2)
 library(sf)
@@ -12,6 +12,7 @@ library(tidyr)
 library(dplyr)
 
 socat <- read.csv("datasets/socat_clean.csv", header=TRUE)
+gobm <- read.csv("datasets/gobm_clean.csv", header=TRUE)
 lon <- read.csv("datasets/lon_grid.csv", header=TRUE)
 lat <- read.csv("datasets/lat_grid.csv", header=TRUE)
 
@@ -23,9 +24,12 @@ all_pixels <- expand.grid(
 # %%%%%%%%%%%%%% Continents and islands
 missing_pixels <- anti_join(
   all_pixels,
-  distinct(df, lon, lat),
+  distinct(socat, lon, lat),
   by = c("lon", "lat")
 )
+# anti_join() removes the intersection
+# in this case all_pixels \ socat 
+# anti_join() returns all_pixels without a match in socat  
 
 # %%%%%%%%%%%%%% Count the number of measure per pixel
 counts <- socat %>%
@@ -374,7 +378,7 @@ plot_path_pixels <- function(data, nodes_list, selected_pixels) {
       aes(x = lon, y = lat, color = "Nodes", group = path_id),
       size = 3
       ) +
-    +
+    
     geom_tile(
       data = missing_pixels,
       aes(x = lon, y = lat),
@@ -403,7 +407,7 @@ plot_path_pixels(
 transects_socat <- floored_socat %>%
   inner_join(
     transects %>%
-      select(lon, lat, path_id, rank),
+      dplyr::select(lon, lat, path_id, rank),
     by = c("lon", "lat")
   )
 
@@ -411,7 +415,7 @@ transects_socat <- floored_socat %>%
 transects_socat_counts <- floored_counts %>%
   inner_join(
     transects %>%
-      select(lon, lat, path_id, rank),
+      dplyr::select(lon, lat, path_id, rank),
     by = c("lon", "lat")
   )
 
@@ -438,4 +442,44 @@ ggplot(transects_socat_counts, aes(x = lon, y = lat, fill = n_times)) +
 # Write it in a csv
 # write.csv(transects_socat, "datasets/socat_roads_2.csv", row.names = FALSE)
 
+#### apply the paths to GOBM: 
+# apply also the time mask
+# Ensure dates have the same format
+socat$date <- as.Date(socat$date)
+gobm$date <- as.Date(gobm$date)
+
+# Extract unique SOCAT dates
+socat_dates <- socat %>%
+  distinct(date)
+
+gobm_masked <- gobm %>%
+  semi_join(
+    socat_dates,
+    by = "date"
+  )
+
+transects_gobm <- gobm_masked %>%
+  inner_join(
+    transects %>%
+      dplyr::select(lon, lat, path_id, rank),
+    by = c("lon", "lat")
+  )
+
+transects_gobm_counts <- transects_gobm %>%
+  group_by(lon, lat, path_id, rank) %>%
+  summarise(
+    n_times = n(),
+    .groups = "drop"
+  )
+cat("Original GOBM observations:", nrow(gobm), "\n")
+
+cat("After temporal mask:", nrow(gobm_masked), "\n")
+
+cat("After spatial mask:", nrow(transects_gobm), "\n")
+
+cat("Unique dates in SOCAT:", n_distinct(socat$date), "\n")
+
+cat("Unique dates in masked GOBM:", n_distinct(gobm_masked$date), "\n")
+
+write.csv(transects_gobm, "datasets/gobm_roads.csv", row.names = FALSE)
 

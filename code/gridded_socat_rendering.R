@@ -23,7 +23,7 @@ head(gobm)
 # %%%%%%%%%%%%%% Continents and islands
 missing_pixels <- anti_join(
   all_pixels,
-  distinct(df, lon, lat),
+  distinct(socat, lon, lat),
   by = c("lon", "lat")
 )
 

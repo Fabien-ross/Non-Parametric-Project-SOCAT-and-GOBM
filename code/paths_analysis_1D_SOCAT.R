@@ -2,6 +2,7 @@
 #@@@@@@@@@@@@@@@@@@@@@@@@@@@@ PATH ANALYSIS @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
 #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
 setwd("C:/Users/ROSSET/Documents/Docs/Polimi/Stats/Project")
+setwd("~/Documents/Politecnico di Milano/NS/Non-Parametric-Project-SOCAT-and-GOBM")
 
 library(data.table)
 library(ggplot2)
@@ -11,7 +12,7 @@ library(tidyr)
 library(dplyr)
 library(glue)
 library(lubridate)
-
+socat <- read.csv("datasets/socat.csv", header=TRUE)
 socat_paths <- read.csv("datasets/socat_roads.csv", header=TRUE)
 lon <- read.csv("datasets/lon_grid.csv", header=TRUE)
 lat <- read.csv("datasets/lat_grid.csv", header=TRUE)
@@ -19,6 +20,11 @@ lat <- read.csv("datasets/lat_grid.csv", header=TRUE)
 all_pixels <- expand.grid(
   lon = lon[[1]],
   lat = lat[[1]]
+)
+missing_pixels <- anti_join(
+  all_pixels,
+  distinct(socat, lon, lat),
+  by = c("lon", "lat")
 )
 
 # remove probable errors of measure
@@ -451,7 +457,7 @@ lines(mean.fd(SP_pen_2$fd),lwd=2)
 plot.fd(SP_pen_3$fd, ylim=c(200, 500))
 lines(mean.fd(SP_pen_3$fd),lwd=2)
 
-# covariance
+# covariance across curves at time points
 image.plot(time,time,(cor(t(eval.fd(time, SP_pen_1$fd)))[1:length(time),])) 
 image.plot(time,time,(cor(t(eval.fd(time, SP_pen_2$fd)))[1:length(time),]))
 image.plot(time,time,(cor(t(eval.fd(time, SP_pen_3$fd)))[1:length(time),]))
@@ -646,6 +652,7 @@ outliergram_splines <- outliergram(
   splines_fData,
   main = list("Splines", "Splines outliergram")
 )
+
 
 
 
