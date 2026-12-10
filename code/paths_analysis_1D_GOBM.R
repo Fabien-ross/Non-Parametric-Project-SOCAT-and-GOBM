@@ -2,6 +2,7 @@
 #@@@@@@@@@@@@@@@@@@@@@@@@@@@@ PATH ANALYSIS @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
 #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
 setwd("C:/Users/ROSSET/Documents/Docs/Polimi/Stats/Project")
+setwd("~/Documents/Politecnico di Milano/NS/Non-Parametric-Project-SOCAT-and-GOBM")
 
 library(data.table)
 library(ggplot2)
@@ -12,7 +13,10 @@ library(dplyr)
 library(glue)
 library(lubridate)
 
-socat_paths <- read.csv("datasets/socat_roads.csv", header=TRUE)
+socat <- read.csv("datasets/socat_clean.csv", header=TRUE)
+gobm_paths <- read.csv("datasets/socat_roads.csv", header=TRUE)
+gobm_paths <- read.csv("datasets/gobm_roads.csv", header=TRUE)
+names(gobm_paths)[names(gobm_paths) == "sfco2"] <- "fco2" # renam col
 lon <- read.csv("datasets/lon_grid.csv", header=TRUE)
 lat <- read.csv("datasets/lat_grid.csv", header=TRUE)
 
@@ -20,52 +24,54 @@ all_pixels <- expand.grid(
   lon = lon[[1]],
   lat = lat[[1]]
 )
+missing_pixels <- anti_join(
+  all_pixels,
+  distinct(socat, lon, lat),
+  by = c("lon", "lat")
+)
 
 # remove probable errors of measure
-socat_paths <- socat_paths %>%
+gobm_paths <- gobm_paths %>%
   filter(fco2 <= 1000 | is.na(fco2)) %>%
   filter(as.Date(date) >= as.Date("2004-12-31"))
 
-############################# PATH, VAR SELECTION | VISUALIZATION OF THE DATA
-PATH_ID = "Path 4"  #SELECT THE PATH TO ANALYZE
-MIN_NB_OBS <- 35    #SELECT THE PIXELS TO KEEP ON THIS PATH
+#@@@@@@@@@@@@@@@@@ PATH, VAR SELECTION | VISUALIZATION OF THE DATA
+path_id = "Path 1"
+y_var <- "fco2"
 
 #@@@ HISTOGRAM OF MEASURES
-
-socat_paths %>%
-  filter(path_id == PATH_ID) %>%
+gobm_paths %>%
+  filter(path_id == path_id) %>%
   count(date) %>%
   ggplot(aes(x = date, y = n)) +
   geom_col(fill = "grey50") +
   labs(
-    title = glue("Number of observations per date along {PATH_ID}"),
+    title = glue("Number of observations per date along {path_id}"),
     x = "Date",
     y = "Number of rows"
   ) +
   theme_minimal()
 
 #@@@ PATH SHAPES on every date
-y_var <- "fco2" #possible to choose temperature
-
-socat_paths %>%
-  filter(path_id == PATH_ID) %>%
+gobm_paths %>%
+  filter(path_id == path_id) %>%
   ggplot(aes(x = rank, y = .data[[y_var]], group = date, color = date)) +
   geom_line(linewidth = 0.8) +
   geom_point(size = 1.5) +
   scale_color_grey(start = 0, end = 0.95) +
   labs(
-    title = glue("Spatial distribution of {y_var} along {PATH_ID}"),
+    title = glue("Spatial distribution of {y_var} along {path_id}"),
     x = "Position along transect (pixel rank)",
     y = y_var
   ) +
   theme_minimal() +
   theme(legend.position = "none")
 
-############################# TIME SERIES FOR EVERY PIXEL OF THE PATH
+#@@@ TIME SERIES FOR EVERY PIXEL OF THE PATH
 
 # Convert dates and identify the years
-plot_data <- socat_paths %>%
-  filter(.data$path_id == .env$PATH_ID) %>%
+plot_data <- gobm_paths %>%
+  filter(.data$path_id == .env$path_id) %>%
   mutate(date = as.Date(date))
 
 years <- seq(
@@ -117,7 +123,7 @@ ggplot(plot_data, aes(
     date_labels = "%b %Y"
   ) +
   labs(
-    title = glue("Temporal evolution of {y_var} along {PATH_ID}"),
+    title = glue("Temporal evolution of {y_var} along {path_id}"),
     x = "Date",
     y = y_var
   ) +
@@ -133,7 +139,7 @@ ggplot(plot_data, aes(
 #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
 create_fco2_space_time_df <- function(path_id, k) {
   
-  df <- socat_paths %>%
+  df <- gobm_paths %>%
     filter(as.Date(date) >= as.Date("2006-12-31")) %>%
     filter(as.Date(date) <= as.Date("2019-12-31")) %>%
     dplyr::filter(.data$path_id == .env$path_id) %>%
@@ -158,7 +164,9 @@ create_fco2_space_time_df <- function(path_id, k) {
   return(df)
 }
 
-fco2_space_time_df <- create_fco2_space_time_df(PATH_ID, MIN_NB_OBS)
+# Example
+min_nb_obs <- 70
+fco2_space_time_df <- create_fco2_space_time_df(path_id, min_nb_obs)
 
 # Define time span as a continuum
 time <- as.numeric(
@@ -167,14 +175,14 @@ time <- as.numeric(
 
 par(mfrow=c(1,1))
 #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
-#@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@ GAM ANALYSIS @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+#@@@@@@@@@@@@@@@@@@@@@@@@@ GAM ANALYSIS (RAW DATA) @@@@@@@@@@@@@@@@@@@@@@@@@@
 #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
 library(mgcv)
 
-seasonal_df <- socat_paths %>%
+seasonal_df <- gobm_paths %>%
   filter(as.Date(date) >= as.Date("2006-12-31")) %>%
   filter(as.Date(date) <= as.Date("2019-12-31")) %>%
-  dplyr::filter(.data$path_id == PATH_ID) %>%
+  dplyr::filter(.data$path_id == path_id) %>%
   dplyr::mutate(date = as.Date(date)) %>%
   dplyr::select(date, rank, fco2) %>%
   filter(rank %in% names(fco2_space_time_df))
@@ -381,12 +389,12 @@ basis.1 <- create.fourier.basis(
 
 basis.2 <- create.fourier.basis(
   rangeval = range(time),
-  nbasis = as.integer(MIN_NB_OBS/2)
+  nbasis = as.integer(min_nb_obs/2)
 )
 
 basis.3 <- create.fourier.basis(
   rangeval = range(time),
-  nbasis = MIN_NB_OBS-1
+  nbasis = min_nb_obs-1
 )
 
 par(mfrow=c(1,1))
@@ -452,7 +460,7 @@ lines(mean.fd(SP_pen_2$fd),lwd=2)
 plot.fd(SP_pen_3$fd, ylim=c(200, 500))
 lines(mean.fd(SP_pen_3$fd),lwd=2)
 
-# covariance
+# covariance across curves at time points
 image.plot(time,time,(cor(t(eval.fd(time, SP_pen_1$fd)))[1:length(time),])) 
 image.plot(time,time,(cor(t(eval.fd(time, SP_pen_2$fd)))[1:length(time),]))
 image.plot(time,time,(cor(t(eval.fd(time, SP_pen_3$fd)))[1:length(time),]))
@@ -549,7 +557,7 @@ results_df <- data.frame(
 cluster_map_df <- results_df %>%
   dplyr::select(rank, cluster) %>%
   left_join(
-    socat_paths %>% filter(path_id == .env$PATH_ID) %>% dplyr::select(rank, lon, lat),
+    gobm_paths %>% filter(path_id == .env$path_id) %>% dplyr::select(rank, lon, lat),
     by = "rank"
   ) %>%
   dplyr::select(rank, lon, lat, cluster) %>%
@@ -647,6 +655,7 @@ outliergram_splines <- outliergram(
   splines_fData,
   main = list("Splines", "Splines outliergram")
 )
+
 
 
 
