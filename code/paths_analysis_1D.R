@@ -26,43 +26,46 @@ socat_paths <- socat_paths %>%
   filter(fco2 <= 1000 | is.na(fco2)) %>%
   filter(as.Date(date) >= as.Date("2004-12-31"))
 
-#@@@@@@@@@@@@@@@@@ PATH, VAR SELECTION | VISUALIZATION OF THE DATA
-path_id = "Path 1"
-y_var <- "fco2"
+############################# PATH, VAR SELECTION | VISUALIZATION OF THE DATA
+PATH_ID = "Path 4"  #SELECT THE PATH TO ANALYZE
+MIN_NB_OBS <- 35    #SELECT THE PIXELS TO KEEP ON THIS PATH
 
 #@@@ HISTOGRAM OF MEASURES
+
 socat_paths %>%
-  filter(path_id == path_id) %>%
+  filter(path_id == PATH_ID) %>%
   count(date) %>%
   ggplot(aes(x = date, y = n)) +
   geom_col(fill = "grey50") +
   labs(
-    title = glue("Number of observations per date along {path_id}"),
+    title = glue("Number of observations per date along {PATH_ID}"),
     x = "Date",
     y = "Number of rows"
   ) +
   theme_minimal()
 
 #@@@ PATH SHAPES on every date
+y_var <- "fco2" #possible to choose temperature
+
 socat_paths %>%
-  filter(path_id == path_id) %>%
+  filter(path_id == PATH_ID) %>%
   ggplot(aes(x = rank, y = .data[[y_var]], group = date, color = date)) +
   geom_line(linewidth = 0.8) +
   geom_point(size = 1.5) +
   scale_color_grey(start = 0, end = 0.95) +
   labs(
-    title = glue("Spatial distribution of {y_var} along {path_id}"),
+    title = glue("Spatial distribution of {y_var} along {PATH_ID}"),
     x = "Position along transect (pixel rank)",
     y = y_var
   ) +
   theme_minimal() +
   theme(legend.position = "none")
 
-#@@@ TIME SERIES FOR EVERY PIXEL OF THE PATH
+############################# TIME SERIES FOR EVERY PIXEL OF THE PATH
 
 # Convert dates and identify the years
 plot_data <- socat_paths %>%
-  filter(.data$path_id == .env$path_id) %>%
+  filter(.data$path_id == .env$PATH_ID) %>%
   mutate(date = as.Date(date))
 
 years <- seq(
@@ -114,7 +117,7 @@ ggplot(plot_data, aes(
     date_labels = "%b %Y"
   ) +
   labs(
-    title = glue("Temporal evolution of {y_var} along {path_id}"),
+    title = glue("Temporal evolution of {y_var} along {PATH_ID}"),
     x = "Date",
     y = y_var
   ) +
@@ -155,9 +158,7 @@ create_fco2_space_time_df <- function(path_id, k) {
   return(df)
 }
 
-# Example
-min_nb_obs <- 70
-fco2_space_time_df <- create_fco2_space_time_df(path_id, min_nb_obs)
+fco2_space_time_df <- create_fco2_space_time_df(PATH_ID, MIN_NB_OBS)
 
 # Define time span as a continuum
 time <- as.numeric(
@@ -166,14 +167,14 @@ time <- as.numeric(
 
 par(mfrow=c(1,1))
 #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
-#@@@@@@@@@@@@@@@@@@@@@@@@@ GAM ANALYSIS (RAW DATA) @@@@@@@@@@@@@@@@@@@@@@@@@@
+#@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@ GAM ANALYSIS @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
 #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
 library(mgcv)
 
 seasonal_df <- socat_paths %>%
   filter(as.Date(date) >= as.Date("2006-12-31")) %>%
   filter(as.Date(date) <= as.Date("2019-12-31")) %>%
-  dplyr::filter(.data$path_id == path_id) %>%
+  dplyr::filter(.data$path_id == PATH_ID) %>%
   dplyr::mutate(date = as.Date(date)) %>%
   dplyr::select(date, rank, fco2) %>%
   filter(rank %in% names(fco2_space_time_df))
@@ -380,12 +381,12 @@ basis.1 <- create.fourier.basis(
 
 basis.2 <- create.fourier.basis(
   rangeval = range(time),
-  nbasis = as.integer(min_nb_obs/2)
+  nbasis = as.integer(MIN_NB_OBS/2)
 )
 
 basis.3 <- create.fourier.basis(
   rangeval = range(time),
-  nbasis = min_nb_obs-1
+  nbasis = MIN_NB_OBS-1
 )
 
 par(mfrow=c(1,1))
@@ -548,7 +549,7 @@ results_df <- data.frame(
 cluster_map_df <- results_df %>%
   dplyr::select(rank, cluster) %>%
   left_join(
-    socat_paths %>% filter(path_id == .env$path_id) %>% dplyr::select(rank, lon, lat),
+    socat_paths %>% filter(path_id == .env$PATH_ID) %>% dplyr::select(rank, lon, lat),
     by = "rank"
   ) %>%
   dplyr::select(rank, lon, lat, cluster) %>%
