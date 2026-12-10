@@ -12,7 +12,8 @@ library(tidyr)
 library(dplyr)
 library(glue)
 library(lubridate)
-socat <- read.csv("datasets/socat.csv", header=TRUE)
+
+socat <- read.csv("datasets/socat_clean.csv", header=TRUE)
 socat_paths <- read.csv("datasets/socat_roads.csv", header=TRUE)
 lon <- read.csv("datasets/lon_grid.csv", header=TRUE)
 lat <- read.csv("datasets/lat_grid.csv", header=TRUE)
@@ -33,8 +34,8 @@ socat_paths <- socat_paths %>%
   filter(as.Date(date) >= as.Date("2004-12-31"))
 
 ############################# PATH, VAR SELECTION | VISUALIZATION OF THE DATA
-PATH_ID = "Path 4"  #SELECT THE PATH TO ANALYZE
-MIN_NB_OBS <- 35    #SELECT THE PIXELS TO KEEP ON THIS PATH
+PATH_ID = "Path 1"  #SELECT THE PATH TO ANALYZE
+MIN_NB_OBS <- 70    #SELECT THE PIXELS TO KEEP ON THIS PATH
 
 #@@@ HISTOGRAM OF MEASURES
 
@@ -61,7 +62,7 @@ socat_paths %>%
   scale_color_grey(start = 0, end = 0.95) +
   labs(
     title = glue("Spatial distribution of {y_var} along {PATH_ID}"),
-    x = "Position along transect (pixel rank)",
+    x = "Position along the path (pixel rank)",
     y = y_var
   ) +
   theme_minimal() +
@@ -102,8 +103,8 @@ ggplot(plot_data, aes(
     aes(
       xmin = xmin,
       xmax = xmax,
-      ymin = -Inf,
-      ymax = Inf,
+      ymin = 150,
+      ymax = 500,
       fill = season
     ),
     inherit.aes = FALSE,
@@ -123,7 +124,7 @@ ggplot(plot_data, aes(
     date_labels = "%b %Y"
   ) +
   labs(
-    title = glue("Temporal evolution of {y_var} along {PATH_ID}"),
+    title = glue("SOCAT time series for {y_var} along {PATH_ID}"),
     x = "Date",
     y = y_var
   ) +
@@ -462,7 +463,6 @@ lines(mean.fd(SP_pen_3$fd),lwd=2)
 image.plot(time,time,(cor(t(eval.fd(time, SP_pen_1$fd)))[1:length(time),])) 
 image.plot(time,time,(cor(t(eval.fd(time, SP_pen_2$fd)))[1:length(time),]))
 image.plot(time,time,(cor(t(eval.fd(time, SP_pen_3$fd)))[1:length(time),]))
-theme_classic()
 
 par(mfrow=c(1,1))
 ############################# FPCA

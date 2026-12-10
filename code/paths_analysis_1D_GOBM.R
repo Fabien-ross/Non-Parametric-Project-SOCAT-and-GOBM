@@ -102,8 +102,8 @@ ggplot(plot_data, aes(
     aes(
       xmin = xmin,
       xmax = xmax,
-      ymin = -Inf,
-      ymax = Inf,
+      ymin = 150,
+      ymax = 500,
       fill = season
     ),
     inherit.aes = FALSE,
@@ -123,7 +123,7 @@ ggplot(plot_data, aes(
     date_labels = "%b %Y"
   ) +
   labs(
-    title = glue("Temporal evolution of {y_var} along {path_id}"),
+    title = glue("GOBM time series for {y_var} along {path_id}"),
     x = "Date",
     y = y_var
   ) +
@@ -179,7 +179,7 @@ par(mfrow=c(1,1))
 #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
 library(mgcv)
 
-seasonal_df <- gobm_paths %>%
+GOBM_seasonal_df <- gobm_paths %>%
   filter(as.Date(date) >= as.Date("2006-12-31")) %>%
   filter(as.Date(date) <= as.Date("2019-12-31")) %>%
   dplyr::filter(.data$path_id == path_id) %>%
@@ -187,25 +187,25 @@ seasonal_df <- gobm_paths %>%
   dplyr::select(date, rank, fco2) %>%
   filter(rank %in% names(fco2_space_time_df))
 
-seasonal_df$time <- as.numeric(seasonal_df$date - min(seasonal_df$date)) # time index
-seasonal_df$dayofyear <- yday(seasonal_df$date) # 1 to 366
-sort(unique(seasonal_df$rank)) # ranks that have enough measures
+GOBM_seasonal_df$time <- as.numeric(GOBM_seasonal_df$date - min(GOBM_seasonal_df$date)) # time index
+GOBM_seasonal_df$dayofyear <- yday(GOBM_seasonal_df$date) # 1 to 366
+sort(unique(GOBM_seasonal_df$rank)) # ranks that have enough measures
 
 ############################# GAM with no interactions
-gam_seasonal_raw <- gam(
+GOBM_gam_seasonal_raw <- gam(
   fco2 ~
     s(rank, bs = "cr", k = 4) +      # spatial dependency
     s(time, bs = "cr", k = 10) +     # time trend
     s(dayofyear, bs = "cc", k = 10), # seasonality ("cc" means "cyclic cubic splines")
-  data = seasonal_df,
+  data = GOBM_seasonal_df,
   method = "REML",
   knots = list(dayofyear = c(0.5, 366.5))
 )
-summary(gam_seasonal_raw)
-plot(gam_seasonal_raw, pages = 1, shade = TRUE)
+summary(GOBM_gam_seasonal_raw)
+plot(GOBM_gam_seasonal_raw, pages = 1, shade = TRUE)
 
 ############################# GAM with interactions
-gam_seasonal_raw_full <- gam(
+GOBM_gam_seasonal_raw_full <- gam(
   fco2 ~
     s(rank, bs = "cr", k = 4) +        # spatial dependency
     s(time, bs = "cr", k = 10) +       # time trend
@@ -216,25 +216,25 @@ gam_seasonal_raw_full <- gam(
     ti(time, dayofyear,                # interaction time/seasonality     
        bs = c("cr", "cc"),
        k = c(10, 10)),
-  data = seasonal_df,
+  data = GOBM_seasonal_df,
   method = "REML",
   knots = list(dayofyear = c(0.5, 366.5))
 )
-summary(gam_seasonal_raw_full)
-plot(gam_seasonal_raw_full, pages = 1, shade = TRUE)
+summary(GOBM_gam_seasonal_raw_full)
+plot(GOBM_gam_seasonal_raw_full, pages = 1, shade = TRUE)
 
 par(mfrow=c(1,1))
 ############################# APPLICATION & PREDICTION ON DATA
 
 # Predictions from GAM
-seasonal_df$predicted <- predict(
-  gam_seasonal_raw_full,
-  newdata = seasonal_df,
+GOBM_seasonal_df$predicted <- predict(
+  GOBM_gam_seasonal_raw_full,
+  newdata = GOBM_seasonal_df,
   type = "response"
 )
 
 # Calculate spatial mean for each measurement date
-mean_trend <- seasonal_df %>%
+mean_trend <- GOBM_seasonal_df %>%
   group_by(time) %>%
   summarise(
     mean_fco2 = mean(fco2, na.rm = TRUE),
@@ -245,7 +245,7 @@ mean_trend <- seasonal_df %>%
 ### PLOT
 ggplot() +
   geom_line(
-    data = seasonal_df,
+    data = GOBM_seasonal_df,
     aes(x = time, y = fco2, group = rank),
     colour = "grey70",
     alpha = 0.3
@@ -281,24 +281,24 @@ ggplot() +
 ############################# SEASONALITY & TREND EXTRACTION
 
 # Extract the value of each term of the GAM model
-term_mat <- predict(gam_seasonal_raw_full, type = "terms")
+term_mat <- predict(GOBM_gam_seasonal_raw_full, type = "terms")
 
 # Calculate components
-seasonal_df$trend_only <-                         # Trend only
-  coef(gam_seasonal_raw_full)[["(Intercept)"]] +
+GOBM_seasonal_df$trend_only <-                         # Trend only
+  coef(GOBM_gam_seasonal_raw_full)[["(Intercept)"]] +
   term_mat[, "s(time)"]
 
-seasonal_df$seasonality_only <-                   # Seasonality only
-  coef(gam_seasonal_raw_full)[["(Intercept)"]] +
+GOBM_seasonal_df$seasonality_only <-                   # Seasonality only
+  coef(GOBM_gam_seasonal_raw_full)[["(Intercept)"]] +
   term_mat[, "s(dayofyear)"]
 
-seasonal_df$trend_and_seasonality <-              # Both trend and seasonality
-  coef(gam_seasonal_raw_full)[["(Intercept)"]] +
+GOBM_seasonal_df$trend_and_seasonality <-              # Both trend and seasonality
+  coef(GOBM_gam_seasonal_raw_full)[["(Intercept)"]] +
   term_mat[, "s(time)"] +
   term_mat[, "s(dayofyear)"]
 
 ### PLOT
-plot_df <- seasonal_df %>%
+plot_df <- GOBM_seasonal_df %>%
   dplyr::select(time, trend_only, seasonality_only,
                 trend_and_seasonality) %>%
   pivot_longer(
