@@ -1,0 +1,376 @@
+---
+title: "space_time_covariates_reg"
+output: html_document
+date: "2026-12-11"
+---
+
+## cmd+opt+I to create new cell
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+#knitr::opts_knit$set(root.dir = normalizePath("C:/Users/ROSSET/Documents/Docs/Polimi/Stats/Project"))
+knitr::opts_knit$set(root.dir = normalizePath("~/Documents/Politecnico di Milano/NS/Non-Parametric-Project-SOCAT-and-GOBM"))
+
+```
+
+## Libraries
+
+```{r libraries}
+
+library(data.table)
+library(ggplot2)
+library(sf)
+library(rnaturalearth)
+library(tidyr)
+library(dplyr)
+library(glue)
+library(lubridate)
+library(gridExtra)
+library(mgcv)
+library(gratia)
+library(patchwork)
+library(nlme)
+```
+
+## Data
+
+```{r Data Loading and Preprocessing, echo=FALSE}
+socat <- read.csv("datasets/socat.csv", header=TRUE)
+socat_paths <- read.csv("datasets/socat_roads.csv", header=TRUE)
+lon <- read.csv("datasets/lon_grid.csv", header=TRUE)
+lat <- read.csv("datasets/lat_grid.csv", header=TRUE)
+
+
+d <- socat_paths %>%
+  filter(path_id == "Path 1") %>%
+  filter(as.Date(date) >= as.Date("2006-12-31"),
+         as.Date(date) <= as.Date("2019-12-31")) %>%
+  mutate(
+    date = as.Date(date),
+    time = as.numeric(date - min(date)),
+    dayofyear = lubridate::yday(date),
+    year = year(date), month = month(date),
+    t = 12*(year - min(year)) + month,
+    t_f = factor(t),
+    m = factor(month),
+    season = factor(if_else(month(date) %in% c(1, 2, 3, 10, 11, 12), "Winter", "Summer"))
+  ) %>%
+      # integer month index
+  filter(
+    salinity >= 0,
+    is.finite(fco2),
+    is.finite(salinity),
+    is.finite(temp),
+    is.finite(time)
+  ) %>%
+  select(fco2, salinity, temp, time, dayofyear,date, lon, lat,rank,t,t_f,nobs,season,m) %>%
+  na.omit()
+d2 <- socat_paths %>%
+  filter(as.Date(date) >= as.Date("2006-12-31"),
+         as.Date(date) <= as.Date("2019-12-31")) %>%
+  mutate(
+    date = as.Date(date),
+    time = as.numeric(date - min(date)),
+    dayofyear = lubridate::yday(date),
+    year = year(date), month = month(date),
+    t = 12*(year - min(year)) + month,
+    t_f = factor(t),
+    season = factor(if_else(month(date) %in% c(1, 2, 3, 10, 11, 12), "Winter", "Summer")),
+    path_id_f = factor(path_id)
+  ) %>%
+      # integer month index
+  filter(
+    salinity >= 25,
+    fco2 <= 1000,
+    is.finite(fco2),
+    is.finite(salinity),
+    is.finite(temp),
+    is.finite(time)
+  ) %>%
+  select(fco2, salinity, temp, time, dayofyear,date, lon, lat,rank,t,t_f,nobs,season,path_id,path_id_f) %>%
+  na.omit()
+```
+
+## Plot the target wrt covariates
+
+```{r}
+plot_salinity <- ggplot(d) +
+  geom_point(aes(x = salinity, y = fco2), color = "darkblue", size = 0.5)
+
+plot_temp <- ggplot(d) +
+  geom_point(aes(x = temp, y = fco2), color = "darkblue", size = 0.5)
+
+plot_time <- ggplot(d) +
+  geom_point(aes(x = time, y = fco2), color = "darkblue", size = 0.5)
+
+plot_rank <- ggplot(d) +
+  geom_point(aes(x = rank, y = fco2), color = "darkblue", size = 0.5)
+
+plot_nobs <- ggplot(d) +
+  geom_point(aes(x = nobs, y = fco2), color = "darkblue", size = 0.5)
+
+plot_yday <- ggplot(d) +
+  geom_point(aes(x = dayofyear, y = fco2), color = "darkblue", size = 0.5)
+
+grid.arrange(
+  plot_salinity, plot_temp, plot_time,
+  plot_rank, plot_nobs, plot_yday,
+  ncol = 3, nrow = 2
+)
+```
+
+Do the same for the d2: 
+```{r}
+plot_salinity <- ggplot(d2) +
+  geom_point(aes(x = salinity, y = fco2), color = "darkblue", size = 0.5)
+
+plot_temp <- ggplot(d2) +
+  geom_point(aes(x = temp, y = fco2), color = "darkblue", size = 0.5)
+
+plot_time <- ggplot(d2) +
+  geom_point(aes(x = time, y = fco2), color = "darkblue", size = 0.5)
+
+plot_rank <- ggplot(d2) +
+  geom_point(aes(x = rank, y = fco2), color = "darkblue", size = 0.5)
+
+plot_nobs <- ggplot(d2) +
+  geom_point(aes(x = nobs, y = fco2), color = "darkblue", size = 0.5)
+
+plot_yday <- ggplot(d2) +
+  geom_point(aes(x = dayofyear, y = fco2), color = "darkblue", size = 0.5)
+
+grid.arrange(
+  plot_salinity, plot_temp, plot_time,
+  plot_rank, plot_nobs, plot_yday,
+  ncol = 3, nrow = 2
+)
+```
+
+
+Quick visual check if in winter and summer the nobs are distributed similarly
+
+```{r}
+p_top <- ggplot(d, aes(x = rank, y = fco2, color = season)) +
+  geom_point(size = 1) +
+  scale_color_manual(values = c("Winter" = "darkblue", "Summer" = "red"))
+
+p_bottom <- ggplot(d, aes(x = rank, fill = season)) +
+  geom_density(alpha = 0.4) +
+  scale_fill_manual(values = c("Winter" = "darkblue", "Summer" = "red"))
+
+p_top / p_bottom + plot_layout(heights = c(3, 1))
+
+
+```
+
+As one can see the samples are more or less evenly distributed accross seasons so the seasonal preferential sampling effect will be neglected.
+
+After seeing the plots, we decided to try out a purely nonparametric regression approach. Now we will approach the problem systematically, first let's address the issues, in general we have scarce data both in time and space, due to the path selection the latter is solved and we only have sparcity in time. Now what would interest us is first to have a general understanding of what covariate provides information for the regression and in what way, so a natural approach is to start with a simple GAM. This GAM might in the beginning omit any time and space dependence and mixed effects. Then we could add a layer of temporal dependence where we identified several ways to do so, more to that later. Then in the last part one could also add space dependence which in our case would be restricted to a spatial dependece on a curve through approx 2d space. Let's differentiate between the three models and call them M1, M2, M3.
+
+## M1 simple GAM - DESCRIPTION
+
+$$ \text{fco2}=f_1(\text{day of year})+f_2(\text{time})+f_3(\text{sal})+f_4(\text{temp})+f_5(\text{rank})+\varepsilon $$
+
+## M2 spatial structure GAM - DESCRIPTION
+
+## M3 hierarchical-spatial structure GAM - DESCRIPTION
+
+# M1 - CODE
+
+```{r}
+gam_simple <- gam(
+  fco2 ~
+    s(dayofyear, bs = "cc", k = 10)+ # seasonality ("cc" means "cyclic cubic splines")
+    s(time, bs = "cr", k = 10) +     # time cubic regression spline 
+    s(salinity, bs = "cr", k = 10) +     # time cubic regression spline 
+    s(temp, bs = "cr", k = 10) +     # time cubic regression spline 
+    s(rank, bs = "cr", k = 4),      # spatial cubic regression spline 
+  data = d,
+  method = "REML",
+  knots = list(dayofyear = c(0.5, 366.5))
+)
+summary(gam_simple)
+draw(gam_simple, residuals = TRUE, rug = FALSE)
+```
+
+We observe that the edf of both salinity and temp are quite low this is an indicator for a potential linera relationsship we test this with ANOVA on a semiparametric model vs the simple GAM, for this we use ML, so we need to refit everything
+
+```{r}
+gam_simple_ML <- gam(
+  fco2 ~
+    s(dayofyear, bs = "cc", k = 10)+ # seasonality ("cc" means "cyclic cubic splines")
+    s(time, bs = "cr", k = 10) +     # time cubic regression spline 
+    s(salinity, bs = "cr", k = 10) +     # time cubic regression spline 
+    s(temp, bs = "cr", k = 10) +     # time cubic regression spline 
+    s(rank, bs = "cr", k = 4),      # spatial cubic regression spline 
+  data = d,
+  method = "REML",
+  knots = list(dayofyear = c(0.5, 366.5))
+)
+
+gam_simple_linear_sal  <- gam(
+  fco2 ~ salinity+
+    s(dayofyear, bs = "cc", k = 10)+ # seasonality ("cc" means "cyclic cubic splines")
+    s(time, bs = "cr", k = 10) +     # time cubic regression spline 
+    s(temp, bs = "cr", k = 10) +     # time cubic regression spline 
+    s(rank, bs = "cr", k = 4),      # spatial cubic regression spline 
+  
+  data = d,
+  method = "ML",
+  knots = list(dayofyear = c(0.5, 366.5))
+)
+
+gam_simple_linear_temp  <- gam(
+  fco2 ~ temp+
+    s(dayofyear, bs = "cc", k = 10)+ # seasonality ("cc" means "cyclic cubic splines")
+    s(time, bs = "cr", k = 10) +     # time cubic regression spline 
+    s(salinity, bs = "cr", k = 10) +     # time cubic regression spline 
+    s(rank, bs = "cr", k = 4),      # spatial cubic regression spline 
+  
+  data = d,
+  method = "ML",
+  knots = list(dayofyear = c(0.5, 366.5))
+)
+
+```
+
+```{r}
+summary(gam_simple_linear_sal)
+draw(gam_simple_linear_sal, residuals = TRUE, rug = FALSE)
+summary(gam_simple_linear_temp)
+draw(gam_simple_linear_temp, residuals = TRUE, rug = FALSE)
+
+```
+
+```{r}
+comp1 <- anova(gam_simple_linear_sal, gam_simple_ML)
+comp2 <- anova(gam_simple_linear_temp, gam_simple_ML)
+comp1
+comp2
+```
+
+Instead of doing a simultaneous hypothesis test for the linearity of both temp and salinity we omit it as it seems unecessary. After this analysis we remain with a semiparametric model where salinity and temperature follow a linear effect and the rest a nonlinear. $$ \text{fco2}=f_1(\text{day of year})+f_2(\text{time})+f_3(\text{rank})+\beta_{\text{sal}} z_{\text{sal}}+\beta_{\text{temp}} z_{\text{temp}}+\varepsilon $$
+
+```{r}
+m1_v1  <- gam(
+  fco2 ~ temp+salinity+
+    s(dayofyear, bs = "cc", k = 10)+ # seasonality ("cc" means "cyclic cubic splines")
+    s(time, bs = "cr", k = 10) +     # time cubic regression spline 
+    s(rank, bs = "cr", k = 4),      # spatial cubic regression spline 
+  
+  data = d,
+  method = "REML",
+  knots = list(dayofyear = c(0.5, 366.5))
+)
+summary(m1_v1)
+draw(m1_v1, residuals = TRUE, rug = FALSE)
+```
+
+```{r}
+test <- d
+test$res <- resid(m1_v1)
+
+# --- A) across ranks (positions), within the same month ---
+sp <- test %>%
+  inner_join(test, by = "t", suffix = c("1","2"), relationship = "many-to-many") %>%
+  filter(rank1 < rank2) %>%
+  mutate(h = rank2 - rank1) %>%
+  group_by(h) %>% summarise(gamma = 0.5*mean((res1 - res2)^2), n = n())
+
+# --- B) across time, within the same cell ---
+tp <- test %>%
+  inner_join(test, by = "rank", suffix = c("1","2"), relationship = "many-to-many") %>%
+  filter(t1 < t2) %>%
+  mutate(h = t2 - t1) %>%
+  group_by(h) %>% summarise(gamma = 0.5*mean((res1 - res2)^2), n = n())
+
+ggplot(sp, aes(h, gamma)) + geom_point(aes(size = n)) + geom_hline(yintercept = var(test$res), lty = 2) +
+  labs(x = "rank distance (cells)", y = expression(hat(gamma)))
+ggplot(tp, aes(h, gamma)) + geom_point(aes(size = n)) + geom_hline(yintercept = var(test$res), lty = 2) +
+  labs(x = "time lag (months)", y = expression(hat(gamma)))
+```
+We can see here that there is a solid spatial correlation at short range, while the temporal correlation is weak this might be due to too big time lags or scarce data. This lead us to not further model the temporal autocorrelation and focus on the spatial one!
+
+## What would an interaction change?
+
+We approach this question with physics informed interactions: 
+**Hypotheses:**
+- temp x month: We know that warm water tends to emit fco2 and cold water tends to store it. So a potential mixed effect could be that e.g. suppose in winter we have unusualy high temperatures for a short while but this would lead to fco2 emition but maybe this effect is less in winter since it might get quite cold again and there is a certain inertia. 
+- month x rank: Bloom timing and strength change along the road (later and stronger toward the north), and the seasonal amplitude shifts between thermally and biologically dominated regions.
+
+TODOOOOOO
+
+```{r}
+library(plotly)
+plot_ly(
+  data = d,
+  x = ~season,
+  y = ~temp,
+  z = ~fco2,
+  color = ~fco2,
+  colors = "viridis",
+  type = "scatter3d",
+  mode = "markers",
+  marker = list(size = 3)
+)
+```
+
+# M2 - CODE
+We now define a more intricate model, we implement the spatial correlation. Since the ranks are not unique we have issues fitting it directly via corExp()... 
+
+
+```{r}
+m2 <- gam(
+  fco2 ~ temp + salinity +
+    s(dayofyear, bs = "cc", k = 10) +
+    s(time, bs = "cr", k = 10) +
+    s(rank, bs = "cr", k = 4),
+  data = d,
+  method = "REML",
+  knots = list(dayofyear = c(0.5, 366.5)),
+  #correlation = corExp(value = 3.96, fixed = TRUE)
+)
+
+summary(m2)
+draw(m2, residuals = TRUE, rug = TRUE)
+
+plot_df <- d
+plot_df$resid <- residuals(m2)
+
+
+rank_res <- ggplot(plot_df, aes(rank, residuals(m2))) +
+  geom_point(alpha = 0.4)+
+  geom_smooth()
+time_res <- ggplot(plot_df, aes(time, residuals(m2))) +
+  geom_point(alpha = 0.4)+
+  geom_smooth()
+grid.arrange(time_res,rank_res, ncol = 2,nrow = 1)
+
+```
+# M3 - CODE
+Hierarchical model where a group is a path_id
+
+```{r}
+m3 <- gam(
+  fco2 ~ temp+salinity+
+    s(dayofyear, bs = "cc", k = 10)+ # seasonality ("cc" means "cyclic cubic splines")
+    s(time, bs = "cr", k = 10) +     # time cubic regression spline 
+    s(salinity, bs = "cr", k = 10) +     # time cubic regression spline 
+    s(rank, bs = "cr", k = 4)+      # spatial cubic regression spline 
+    s(path_id_f, bs = "re"),       # use the path as random effect
+  data = d2,
+  method = "REML",
+  knots = list(dayofyear = c(0.5, 366.5))
+)
+summary(m3)
+draw(m3, residuals = TRUE, rug = FALSE)
+```
+
+
+
+TODO,
+find better space correlation method M2
+implement mixed effect in M1
+hierarchical model in M3
+
