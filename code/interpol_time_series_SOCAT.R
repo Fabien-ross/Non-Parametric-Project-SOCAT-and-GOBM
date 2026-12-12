@@ -37,7 +37,7 @@ socat_paths <- socat_paths %>%
 
 ############################# PATH, VAR SELECTION | VISUALIZATION OF THE DATA
 PATH_ID = "Path 1"  #SELECT THE PATH TO ANALYZE
-MIN_NB_OBS <- 80    #SELECT THE PIXELS TO KEEP ON THIS PATH
+MIN_NB_OBS <- 70    #SELECT THE PIXELS TO KEEP ON THIS PATH
 
 #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
 #@@@@@@@@@@@@@@@@@@@@@@ DATA CONSTRUCTION & SELECTION @@@@@@@@@@@@@@@@@@@@@@@
@@ -84,6 +84,17 @@ cat("Total pixels:", ncol(y), "\n")
 cat("Good pixels:", length(good_ids), "\n")
 cat("Sparse pixels:", length(sparse_ids), "\n")
 
+image(is.na(y[, good_ids]),
+      col = c("blue", "white"),
+      axes = FALSE,
+      main = "NA locations",
+      xlab = "Column",
+      ylab = "Row")
+axis(1, at = seq(0, 1, by = 0.05),
+     labels = seq(0, 1, by = 0.05))
+box()
+
+par(mfrow=c(1,1))
 ############################# FCO2 INTERPOLATION of NA values (before fitting splines)
 
 # DATA
@@ -112,8 +123,6 @@ legend("topright",
        pch = c(16, NA),
        lty = c(NA, 1))
 
-par(mfrow=c(1,1))
-############################# SPLINES ON VALID DATA
 time_grid <- seq(0, 1, length.out = 200)
 
 basis <- create.fourier.basis(
@@ -172,12 +181,26 @@ plot(media,lwd=2,ylim=c(250,420),ylab='fco2',main='PC2')
 lines(media+fpca_splines$harmonics[2,]*sqrt(fpca_splines$values[2]), col=2)
 lines(media-fpca_splines$harmonics[2,]*sqrt(fpca_splines$values[2]), col=3)
 
+par(mfrow=c(2,1))
+media <- mean.fd(SP_pen$fd)
+plot(media, lwd=2, ylim=c(250,420),ylab='fco2',main='PC3')
+lines(media+fpca_splines$harmonics[3,]*sqrt(fpca_splines$values[1]), col=2)
+lines(media-fpca_splines$harmonics[3,]*sqrt(fpca_splines$values[1]), col=3)
+
+plot(media,lwd=2,ylim=c(250,420),ylab='fco2',main='PC4')
+lines(media+fpca_splines$harmonics[4,]*sqrt(fpca_splines$values[2]), col=2)
+lines(media-fpca_splines$harmonics[4,]*sqrt(fpca_splines$values[2]), col=3)
+
 
 par(mfrow=c(1,1))
-
 ######################
+
+# components to remove
+remove <- c() # for path 1, component 2 describes a numerical error
+keep <- setdiff(1:K, remove)
+K_final <- length(keep)
 # Retained eigenvalues
-rho <- fpca_splines$values[1:K]
+rho <- fpca_splines$values[keep]
 
 # FPCA regularization parameter
 lambda_fpca <- 1
@@ -193,7 +216,7 @@ eigenfunctions <- eval.fd(
 )
 
 # Extract retained eigenfunctions
-Phi_grid <- eigenfunctions[, 1:K, drop = FALSE]
+Phi_grid <- eigenfunctions[, keep, drop = FALSE]
 
 # Function to estimate FPCA scores
 estimate_fpca_scores <- function(id) {
@@ -203,7 +226,7 @@ estimate_fpca_scores <- function(id) {
   y_obs <- y[observed, id]
   
   if (length(y_obs) == 0) { # If no observations, return mean curve
-    return(rep(0, K))
+    return(rep(0, K_final))
   }
   
   mu_obs <- as.vector( # Mean function evaluated at observed times
@@ -212,15 +235,14 @@ estimate_fpca_scores <- function(id) {
   
   # Eigenfunctions evaluated at observed times
   Phi_obs <- eval.fd(
-    t_obs,
-    fpca_splines$harmonics
-  )[, 1:K, drop = FALSE]
+    t_obs, fpca_splines$harmonics
+  )[, keep, drop = FALSE]
   
   y_centered <- y_obs - mu_obs # Center observations
   
   # Regularized least squares
   A <- crossprod(Phi_obs) / length(y_obs) +
-    lambda_fpca * diag(1 / rho, K)
+    lambda_fpca * diag(1 / rho, K_final)
   
   b <- crossprod(Phi_obs, y_centered) /
     length(y_obs)
@@ -242,15 +264,20 @@ reconstructed_curves <- matrix(
 all_scores <- matrix(
   NA,
   nrow = ncol(y_complete),
-  ncol = K
+  ncol = K_final
 )
 
-# Keep the original spline fits for the 30 good pixels
-reconstructed_curves[, good_ids] <- fco2_splines_pen
+# Reconstruct good curves using only the kept components
+good_scores <- fpca_splines$scores[, keep, drop = FALSE]
+
+reconstructed_curves[, good_ids] <-
+  sweep(
+    Phi_grid %*% t(good_scores),
+    1, mean_function, "+"
+  )
 
 # Store scores of the good pixels
-all_scores[good_ids, ] <-
-  fpca_splines$scores[, 1:K, drop = FALSE]
+all_scores[good_ids, ] <- good_scores
 
 # Reconstruct the sparse pixels
 for (id in sparse_ids) {
@@ -279,7 +306,11 @@ matplot(
   type = "l",
   lty = 1,
   col = "indianred",
-  lwd = 1.5
+  lwd = 1.5,
+  xlab = "Normalized time",
+  ylab = "fCO2",
+  main = "FPCA reconstruction - all pixels",
+  ylim=c(150,500)
 )
 
 matplot(
@@ -289,14 +320,11 @@ matplot(
   lty = 1,
   col = "steelblue",
   lwd = 1.5,
-  xlab = "Normalized time",
-  ylab = "fCO2",
-  main = "FPCA reconstruction - all pixels",
   add = TRUE
 )
 
 legend(
-  "topright",
+  "bottomright",
   legend = c("Good curves (original spline fits)",
              "Sparse curves (FPCA reconstruction)"),
   col = c("steelblue", "indianred"),
@@ -304,7 +332,4 @@ legend(
   lwd = 2,
   bty = "n"
 )
-
-
-
 
