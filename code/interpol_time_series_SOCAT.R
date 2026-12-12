@@ -141,7 +141,7 @@ matplot(
   type = "l",
   lty = 1,
   xlab = "Time",
-  ylab = "CO2 flux"
+  ylab = "fCO2"
 )
 
 par(mfrow=c(1,1))

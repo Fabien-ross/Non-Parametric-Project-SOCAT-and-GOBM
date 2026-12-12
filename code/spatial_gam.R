@@ -220,12 +220,6 @@ p <- ggplot(gobm,
     limits = range(gobm$sfco2, na.rm = TRUE)
   ) +
   
-  geom_tile(
-    data = missing_pixels,
-    aes(x = lon, y = lat),
-    fill = "orange"
-  ) +
-  
   coord_fixed() +
   
   labs(

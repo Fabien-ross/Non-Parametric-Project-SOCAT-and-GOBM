@@ -13,6 +13,7 @@ library(dplyr)
 library(glue)
 library(lubridate)
 library(mgcv)
+library(gratia)
 
 socat <- read.csv("datasets/socat_clean.csv", header=TRUE)
 SOCAT_paths <- read.csv("datasets/socat_roads.csv", header=TRUE)
@@ -60,8 +61,6 @@ GOBM_seasonal_df <- GOBM_paths %>%
 GOBM_seasonal_df$time <- as.numeric(GOBM_seasonal_df$date - min(GOBM_seasonal_df$date)) # time index
 GOBM_seasonal_df$dayofyear <- yday(GOBM_seasonal_df$date) # 1 to 366
 
-colSums(is.na(GOBM_seasonal_df))
-
 ############################# GAM with no interactions
 SOCAT_gam_seasonal_raw <- gam(
   fco2 ~
@@ -73,7 +72,12 @@ SOCAT_gam_seasonal_raw <- gam(
   knots = list(dayofyear = c(0.5, 366.5))
 )
 summary(SOCAT_gam_seasonal_raw)
-plot(SOCAT_gam_seasonal_raw, pages = 1, shade = TRUE)
+draw(SOCAT_gam_seasonal_raw, ncol = 3) +
+  theme(
+    strip.background = element_blank(),
+    strip.text = element_text(face = "bold", size = 12),
+    axis.title = element_text(face = "bold")
+  )
 
 GOBM_gam_seasonal_raw <- gam(
   fco2 ~

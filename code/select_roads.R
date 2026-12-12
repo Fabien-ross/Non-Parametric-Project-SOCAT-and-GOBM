@@ -53,7 +53,7 @@ ggplot(floored_counts, aes(x = lon, y = lat, fill = n_times)) +
   geom_tile(
     data = missing_pixels,
     aes(x = lon, y = lat),
-    fill = "orange"
+    fill = "grey80"
   ) +
   scale_fill_viridis_c(
     name = "Number of\ntime observations"
@@ -62,7 +62,7 @@ ggplot(floored_counts, aes(x = lon, y = lat, fill = n_times)) +
   labs(
     x = "Longitude",
     y = "Latitude",
-    title = "Spatial distribution of fCO2 observations"
+    title = glue("Spatial distribution of fCO2 observations (only pixels with >{n_obs_floor} observations)")
   ) +
   theme_bw()
 
@@ -138,7 +138,7 @@ create_pixel_path <- function(data, nodes_list) {
     geom_tile(
       data = missing_pixels,
       aes(x = lon, y = lat),
-      fill = "orange"
+      fill = "grey"
     ) +
     
     coord_equal() +
@@ -355,7 +355,7 @@ plot_path_pixels <- function(data, nodes_list, selected_pixels) {
     geom_point(
       data = data,
       aes(x = lon, y = lat),
-      color = "grey80",
+      color = "grey90",
       size = 1.5
     ) +
     
@@ -382,7 +382,7 @@ plot_path_pixels <- function(data, nodes_list, selected_pixels) {
     geom_tile(
       data = missing_pixels,
       aes(x = lon, y = lat),
-      fill = "orange"
+      fill = "grey"
     ) +
     
     coord_equal() +
@@ -390,7 +390,7 @@ plot_path_pixels <- function(data, nodes_list, selected_pixels) {
     
     labs(
       title = "Selected pixels along geographical transects",
-      subtitle = "Grey = all pixels | Coloured = paths and selected pixels",
+      subtitle = "Light Grey = all pixels nb. obs>40 | Coloured = paths and selected pixels | Grey = continents + no observation",
       x = "Longitude",
       y = "Latitude",
       color = "Transect"
@@ -425,7 +425,7 @@ ggplot(transects_socat_counts, aes(x = lon, y = lat, fill = n_times)) +
   geom_tile(
     data = missing_pixels,
     aes(x = lon, y = lat),
-    fill = "orange"
+    fill = "grey80"
   ) +
   scale_fill_viridis_c(
     name = "Number of\ntime observations"
