@@ -2,6 +2,9 @@
 title: "space_time_covariates_reg"
 output: html_document
 date: "2026-12-11"
+editor_options: 
+  markdown: 
+    wrap: 72
 ---
 
 ## cmd+opt+I to create new cell
@@ -9,8 +12,8 @@ date: "2026-12-11"
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(echo = TRUE)
 
-#knitr::opts_knit$set(root.dir = normalizePath("C:/Users/ROSSET/Documents/Docs/Polimi/Stats/Project"))
-knitr::opts_knit$set(root.dir = normalizePath("~/Documents/Politecnico di Milano/NS/Non-Parametric-Project-SOCAT-and-GOBM"))
+knitr::opts_knit$set(root.dir = normalizePath("C:/Users/ROSSET/Documents/Docs/Polimi/Stats/Project"))
+#knitr::opts_knit$set(root.dir = normalizePath("~/Documents/Politecnico di Milano/NS/Non-Parametric-Project-SOCAT-and-GOBM"))
 
 ```
 
@@ -36,7 +39,7 @@ library(nlme)
 ## Data
 
 ```{r Data Loading and Preprocessing, echo=FALSE}
-socat <- read.csv("datasets/socat.csv", header=TRUE)
+socat <- read.csv("datasets/socat_clean.csv", header=TRUE)
 socat_paths <- read.csv("datasets/socat_roads.csv", header=TRUE)
 lon <- read.csv("datasets/lon_grid.csv", header=TRUE)
 lat <- read.csv("datasets/lat_grid.csv", header=TRUE)
@@ -120,7 +123,8 @@ grid.arrange(
 )
 ```
 
-Do the same for the d2: 
+Do the same for the d2:
+
 ```{r}
 plot_salinity <- ggplot(d2) +
   geom_point(aes(x = salinity, y = fco2), color = "darkblue", size = 0.5)
@@ -147,8 +151,8 @@ grid.arrange(
 )
 ```
 
-
-Quick visual check if in winter and summer the nobs are distributed similarly
+Quick visual check if in winter and summer the nobs are distributed
+similarly
 
 ```{r}
 p_top <- ggplot(d, aes(x = rank, y = fco2, color = season)) +
@@ -164,9 +168,23 @@ p_top / p_bottom + plot_layout(heights = c(3, 1))
 
 ```
 
-As one can see the samples are more or less evenly distributed accross seasons so the seasonal preferential sampling effect will be neglected.
+As one can see the samples are more or less evenly distributed accross
+seasons so the seasonal preferential sampling effect will be neglected.
 
-After seeing the plots, we decided to try out a purely nonparametric regression approach. Now we will approach the problem systematically, first let's address the issues, in general we have scarce data both in time and space, due to the path selection the latter is solved and we only have sparcity in time. Now what would interest us is first to have a general understanding of what covariate provides information for the regression and in what way, so a natural approach is to start with a simple GAM. This GAM might in the beginning omit any time and space dependence and mixed effects. Then we could add a layer of temporal dependence where we identified several ways to do so, more to that later. Then in the last part one could also add space dependence which in our case would be restricted to a spatial dependece on a curve through approx 2d space. Let's differentiate between the three models and call them M1, M2, M3.
+After seeing the plots, we decided to try out a purely nonparametric
+regression approach. Now we will approach the problem systematically,
+first let's address the issues, in general we have scarce data both in
+time and space, due to the path selection the latter is solved and we
+only have sparcity in time. Now what would interest us is first to have
+a general understanding of what covariate provides information for the
+regression and in what way, so a natural approach is to start with a
+simple GAM. This GAM might in the beginning omit any time and space
+dependence and mixed effects. Then we could add a layer of temporal
+dependence where we identified several ways to do so, more to that
+later. Then in the last part one could also add space dependence which
+in our case would be restricted to a spatial dependece on a curve
+through approx 2d space. Let's differentiate between the three models
+and call them M1, M2, M3.
 
 ## M1 simple GAM - DESCRIPTION
 
@@ -194,7 +212,10 @@ summary(gam_simple)
 draw(gam_simple, residuals = TRUE, rug = FALSE)
 ```
 
-We observe that the edf of both salinity and temp are quite low this is an indicator for a potential linera relationsship we test this with ANOVA on a semiparametric model vs the simple GAM, for this we use ML, so we need to refit everything
+We observe that the edf of both salinity and temp are quite low this is
+an indicator for a potential linera relationsship we test this with
+ANOVA on a semiparametric model vs the simple GAM, for this we use ML,
+so we need to refit everything
 
 ```{r}
 gam_simple_ML <- gam(
@@ -250,7 +271,11 @@ comp1
 comp2
 ```
 
-Instead of doing a simultaneous hypothesis test for the linearity of both temp and salinity we omit it as it seems unecessary. After this analysis we remain with a semiparametric model where salinity and temperature follow a linear effect and the rest a nonlinear. $$ \text{fco2}=f_1(\text{day of year})+f_2(\text{time})+f_3(\text{rank})+\beta_{\text{sal}} z_{\text{sal}}+\beta_{\text{temp}} z_{\text{temp}}+\varepsilon $$
+Instead of doing a simultaneous hypothesis test for the linearity of
+both temp and salinity we omit it as it seems unecessary. After this
+analysis we remain with a semiparametric model where salinity and
+temperature follow a linear effect and the rest a nonlinear.
+$$ \text{fco2}=f_1(\text{day of year})+f_2(\text{time})+f_3(\text{rank})+\beta_{\text{sal}} z_{\text{sal}}+\beta_{\text{temp}} z_{\text{temp}}+\varepsilon $$
 
 ```{r}
 m1_v1  <- gam(
@@ -290,35 +315,59 @@ ggplot(sp, aes(h, gamma)) + geom_point(aes(size = n)) + geom_hline(yintercept = 
 ggplot(tp, aes(h, gamma)) + geom_point(aes(size = n)) + geom_hline(yintercept = var(test$res), lty = 2) +
   labs(x = "time lag (months)", y = expression(hat(gamma)))
 ```
-We can see here that there is a solid spatial correlation at short range, while the temporal correlation is weak this might be due to too big time lags or scarce data. This lead us to not further model the temporal autocorrelation and focus on the spatial one!
+
+We can see here that there is a solid spatial correlation at short
+range, while the temporal correlation is weak this might be due to too
+big time lags or scarce data. This lead us to not further model the
+temporal autocorrelation and focus on the spatial one!
 
 ## What would an interaction change?
 
-We approach this question with physics informed interactions: 
-**Hypotheses:**
-- temp x month: We know that warm water tends to emit fco2 and cold water tends to store it. So a potential mixed effect could be that e.g. suppose in winter we have unusualy high temperatures for a short while but this would lead to fco2 emition but maybe this effect is less in winter since it might get quite cold again and there is a certain inertia. 
-- month x rank: Bloom timing and strength change along the road (later and stronger toward the north), and the seasonal amplitude shifts between thermally and biologically dominated regions.
+We approach this question with physics informed interactions:
+**Hypotheses:** - temp x month: We know that warm water tends to emit
+fco2 and cold water tends to store it. So a potential mixed effect could
+be that e.g. suppose in winter we have unusualy high temperatures for a
+short while but this would lead to fco2 emition but maybe this effect is
+less in winter since it might get quite cold again and there is a
+certain inertia. - month x rank: Bloom timing and strength change along
+the road (later and stronger toward the north), and the seasonal
+amplitude shifts between thermally and biologically dominated regions.
 
 TODOOOOOO
 
 ```{r}
 library(plotly)
+
 plot_ly(
   data = d,
-  x = ~season,
+  x = ~as.numeric(season),
   y = ~temp,
   z = ~fco2,
-  color = ~fco2,
-  colors = "viridis",
+  color = ~season,
+  colors = c("darkblue", "red"),
   type = "scatter3d",
   mode = "markers",
   marker = list(size = 3)
-)
+) %>%
+  layout(
+    scene = list(
+      xaxis = list(
+        title = "Season",
+        tickmode = "array",
+        tickvals = 1:2,
+        ticktext = levels(d$season)
+      ),
+      yaxis = list(title = "Temperature"),
+      zaxis = list(title = "fCO2")
+    )
+  )
 ```
 
 # M2 - CODE
-We now define a more intricate model, we implement the spatial correlation. Since the ranks are not unique we have issues fitting it directly via corExp()... 
 
+We now define a more intricate model, we implement the spatial
+correlation. Since the ranks are not unique we have issues fitting it
+directly via corExp()...
 
 ```{r}
 m2 <- gam(
@@ -348,7 +397,9 @@ time_res <- ggplot(plot_df, aes(time, residuals(m2))) +
 grid.arrange(time_res,rank_res, ncol = 2,nrow = 1)
 
 ```
+
 # M3 - CODE
+
 Hierarchical model where a group is a path_id
 
 ```{r}
@@ -367,10 +418,5 @@ summary(m3)
 draw(m3, residuals = TRUE, rug = FALSE)
 ```
 
-
-
-TODO,
-find better space correlation method M2
-implement mixed effect in M1
-hierarchical model in M3
-
+TODO, find better space correlation method M2 implement mixed effect in
+M1 hierarchical model in M3

@@ -14,9 +14,7 @@ library(glue)
 library(lubridate)
 
 socat <- read.csv("datasets/socat_clean.csv", header=TRUE)
-gobm_paths <- read.csv("datasets/socat_roads.csv", header=TRUE)
-gobm_paths <- read.csv("datasets/gobm_roads.csv", header=TRUE)
-names(gobm_paths)[names(gobm_paths) == "sfco2"] <- "fco2" # renam col
+socat_paths <- read.csv("datasets/socat_roads.csv", header=TRUE)
 lon <- read.csv("datasets/lon_grid.csv", header=TRUE)
 lat <- read.csv("datasets/lat_grid.csv", header=TRUE)
 
@@ -31,47 +29,70 @@ missing_pixels <- anti_join(
 )
 
 # remove probable errors of measure
-gobm_paths <- gobm_paths %>%
+socat_paths <- socat_paths %>%
   filter(fco2 <= 1000 | is.na(fco2)) %>%
   filter(as.Date(date) >= as.Date("2004-12-31"))
 
-#@@@@@@@@@@@@@@@@@ PATH, VAR SELECTION | VISUALIZATION OF THE DATA
-path_id = "Path 1"
-y_var <- "fco2"
+############################# PATH, VAR SELECTION | VISUALIZATION OF THE DATA
+PATH_ID = "Path 1"  #SELECT THE PATH TO ANALYZE
+MIN_NB_OBS <- 50    #SELECT THE PIXELS TO KEEP ON THIS PATH
 
 #@@@ HISTOGRAM OF MEASURES
-gobm_paths %>%
-  filter(path_id == path_id) %>%
+
+socat_paths %>%
+  filter(path_id == PATH_ID) %>%
+  mutate(date = as.Date(date)) %>%
   count(date) %>%
   ggplot(aes(x = date, y = n)) +
   geom_col(fill = "grey50") +
-  labs(
-    title = glue("Number of observations per date along {path_id}"),
-    x = "Date",
-    y = "Number of rows"
+  scale_x_date(
+    date_breaks = "6 month",
+    date_labels = "%b %Y"
   ) +
-  theme_minimal()
+  labs(
+    title = glue("Number of observations per date along {PATH_ID}"),
+    x = NULL,
+    y = NULL
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1)
+  )+
+  geom_vline(
+    xintercept = as.Date("2006-12-31"),
+    color = "red",
+    linetype = "dashed",
+    linewidth = 0.8
+  ) +
+  geom_vline(
+    xintercept = as.Date("2019-12-31"),
+    color = "red",
+    linetype = "dashed",
+    linewidth = 0.8
+  )
 
 #@@@ PATH SHAPES on every date
-gobm_paths %>%
-  filter(path_id == path_id) %>%
+y_var <- "fco2" #possible to choose temperature
+
+socat_paths %>%
+  filter(path_id == PATH_ID) %>%
   ggplot(aes(x = rank, y = .data[[y_var]], group = date, color = date)) +
   geom_line(linewidth = 0.8) +
   geom_point(size = 1.5) +
   scale_color_grey(start = 0, end = 0.95) +
   labs(
-    title = glue("Spatial distribution of {y_var} along {path_id}"),
-    x = "Position along transect (pixel rank)",
+    title = glue("Spatial distribution of {y_var} along {PATH_ID}"),
+    x = "Position along the path (pixel rank)",
     y = y_var
   ) +
   theme_minimal() +
   theme(legend.position = "none")
 
-#@@@ TIME SERIES FOR EVERY PIXEL OF THE PATH
+############################# TIME SERIES FOR EVERY PIXEL OF THE PATH
 
 # Convert dates and identify the years
-plot_data <- gobm_paths %>%
-  filter(.data$path_id == .env$path_id) %>%
+plot_data <- socat_paths %>%
+  filter(.data$path_id == .env$PATH_ID) %>%
   mutate(date = as.Date(date))
 
 years <- seq(
@@ -123,7 +144,7 @@ ggplot(plot_data, aes(
     date_labels = "%b %Y"
   ) +
   labs(
-    title = glue("GOBM time series for {y_var} along {path_id}"),
+    title = glue("SOCAT time series for {y_var} along {PATH_ID}"),
     x = "Date",
     y = y_var
   ) +
@@ -139,7 +160,7 @@ ggplot(plot_data, aes(
 #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
 create_fco2_space_time_df <- function(path_id, k) {
   
-  df <- gobm_paths %>%
+  df <- socat_paths %>%
     filter(as.Date(date) >= as.Date("2006-12-31")) %>%
     filter(as.Date(date) <= as.Date("2019-12-31")) %>%
     dplyr::filter(.data$path_id == .env$path_id) %>%
@@ -164,186 +185,13 @@ create_fco2_space_time_df <- function(path_id, k) {
   return(df)
 }
 
-# Example
-min_nb_obs <- 70
-fco2_space_time_df <- create_fco2_space_time_df(path_id, min_nb_obs)
+fco2_space_time_df <- create_fco2_space_time_df(PATH_ID, MIN_NB_OBS)
 
 # Define time span as a continuum
 time <- as.numeric(
   as.Date(fco2_space_time_df$date) - min(as.Date(fco2_space_time_df$date))
 )
 
-par(mfrow=c(1,1))
-#@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
-#@@@@@@@@@@@@@@@@@@@@@@@@@ GAM ANALYSIS (RAW DATA) @@@@@@@@@@@@@@@@@@@@@@@@@@
-#@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
-library(mgcv)
-
-GOBM_seasonal_df <- gobm_paths %>%
-  filter(as.Date(date) >= as.Date("2006-12-31")) %>%
-  filter(as.Date(date) <= as.Date("2019-12-31")) %>%
-  dplyr::filter(.data$path_id == path_id) %>%
-  dplyr::mutate(date = as.Date(date)) %>%
-  dplyr::select(date, rank, fco2) %>%
-  filter(rank %in% names(fco2_space_time_df))
-
-GOBM_seasonal_df$time <- as.numeric(GOBM_seasonal_df$date - min(GOBM_seasonal_df$date)) # time index
-GOBM_seasonal_df$dayofyear <- yday(GOBM_seasonal_df$date) # 1 to 366
-sort(unique(GOBM_seasonal_df$rank)) # ranks that have enough measures
-
-############################# GAM with no interactions
-GOBM_gam_seasonal_raw <- gam(
-  fco2 ~
-    s(rank, bs = "cr", k = 4) +      # spatial dependency
-    s(time, bs = "cr", k = 10) +     # time trend
-    s(dayofyear, bs = "cc", k = 10), # seasonality ("cc" means "cyclic cubic splines")
-  data = GOBM_seasonal_df,
-  method = "REML",
-  knots = list(dayofyear = c(0.5, 366.5))
-)
-summary(GOBM_gam_seasonal_raw)
-plot(GOBM_gam_seasonal_raw, pages = 1, shade = TRUE)
-
-############################# GAM with interactions
-GOBM_gam_seasonal_raw_full <- gam(
-  fco2 ~
-    s(rank, bs = "cr", k = 4) +        # spatial dependency
-    s(time, bs = "cr", k = 10) +       # time trend
-    s(dayofyear, bs = "cc", k = 10) +  # seasonality
-    ti(dayofyear, rank,                # interaction space/seasonality
-       bs = c("cc", "cr"),
-       k = c(10, 10)) +
-    ti(time, dayofyear,                # interaction time/seasonality     
-       bs = c("cr", "cc"),
-       k = c(10, 10)),
-  data = GOBM_seasonal_df,
-  method = "REML",
-  knots = list(dayofyear = c(0.5, 366.5))
-)
-summary(GOBM_gam_seasonal_raw_full)
-plot(GOBM_gam_seasonal_raw_full, pages = 1, shade = TRUE)
-
-par(mfrow=c(1,1))
-############################# APPLICATION & PREDICTION ON DATA
-
-# Predictions from GAM
-GOBM_seasonal_df$predicted <- predict(
-  GOBM_gam_seasonal_raw_full,
-  newdata = GOBM_seasonal_df,
-  type = "response"
-)
-
-# Calculate spatial mean for each measurement date
-mean_trend <- GOBM_seasonal_df %>%
-  group_by(time) %>%
-  summarise(
-    mean_fco2 = mean(fco2, na.rm = TRUE),
-    mean_predicted = mean(predicted, na.rm = TRUE),
-    .groups = "drop"
-  )
-
-### PLOT
-ggplot() +
-  geom_line(
-    data = GOBM_seasonal_df,
-    aes(x = time, y = fco2, group = rank),
-    colour = "grey70",
-    alpha = 0.3
-  ) +
-  geom_line(
-    data = mean_trend,
-    aes(x = time, y = mean_fco2, colour = "Spatial mean"),
-    linewidth = 0.8
-  ) +
-  geom_line(
-    data = mean_trend,
-    aes(x = time, y = mean_predicted, colour = "GAM prediction"),
-    linewidth = 1.2
-  ) +
-  scale_colour_manual(
-    values = c("Spatial mean" = "black", "GAM prediction" = "red")
-  ) +
-  labs(
-    x = "Time",
-    y = expression(CO[2]~flux),
-    title = "CO2 flux along the path",
-    subtitle = "Grey: individual pixels",
-    colour = NULL
-  ) +
-  ylim(200, 500) +
-  theme_classic() +
-  theme(
-    legend.position = c(0.98, 0.98),
-    legend.justification = c(1, 1),
-    legend.background = element_rect(fill = "white", colour = "grey80")
-  )
-
-############################# SEASONALITY & TREND EXTRACTION
-
-# Extract the value of each term of the GAM model
-term_mat <- predict(GOBM_gam_seasonal_raw_full, type = "terms")
-
-# Calculate components
-GOBM_seasonal_df$trend_only <-                         # Trend only
-  coef(GOBM_gam_seasonal_raw_full)[["(Intercept)"]] +
-  term_mat[, "s(time)"]
-
-GOBM_seasonal_df$seasonality_only <-                   # Seasonality only
-  coef(GOBM_gam_seasonal_raw_full)[["(Intercept)"]] +
-  term_mat[, "s(dayofyear)"]
-
-GOBM_seasonal_df$trend_and_seasonality <-              # Both trend and seasonality
-  coef(GOBM_gam_seasonal_raw_full)[["(Intercept)"]] +
-  term_mat[, "s(time)"] +
-  term_mat[, "s(dayofyear)"]
-
-### PLOT
-plot_df <- GOBM_seasonal_df %>%
-  dplyr::select(time, trend_only, seasonality_only,
-                trend_and_seasonality) %>%
-  pivot_longer(
-    cols = -time,
-    names_to = "component",
-    values_to = "fco2"
-  )
-ggplot(plot_df, aes(x = time, y = fco2, colour = component)) +
-  geom_line(aes(linewidth = component)) +
-  scale_linewidth_manual(
-    values = c(
-      "trend_only" = 0.8,
-      "seasonality_only" = 0.8,
-      "trend_and_seasonality" = 1.2
-    ),
-    guide = "none"
-  ) +
-  scale_colour_manual(
-    values = c(
-      "trend_only" = "#2878B5",
-      "seasonality_only" = "#E69F00",
-      "trend_and_seasonality" = "#239B56"
-    ),
-    labels = c(
-      "trend_only" = "Long-term trend",
-      "seasonality_only" = "Seasonality",
-      "trend_and_seasonality" = "Trend + seasonality"
-    )
-  ) +
-  labs(
-    x = "Time",
-    y = expression(CO[2]~flux),
-    colour = NULL,
-    title = expression("GAM decomposition of " ~ CO[2] ~ " flux"),
-    subtitle = "Estimated temporal and seasonal components"
-  ) +
-  theme_classic(base_size = 13) +
-  theme(
-    legend.position = "bottom",
-    legend.text = element_text(size = 11),
-    plot.title = element_text(face = "bold"),
-    panel.grid.minor = element_blank()
-  )
-
-par(mfrow=c(1,1))
 #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
 #@@@@@@@@@@@@@@@@@@@@@@@@@@ SPLINE TRANSFORMATION @@@@@@@@@@@@@@@@@@@@@@@@@@@
 #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
@@ -389,12 +237,12 @@ basis.1 <- create.fourier.basis(
 
 basis.2 <- create.fourier.basis(
   rangeval = range(time),
-  nbasis = as.integer(min_nb_obs/2)
+  nbasis = as.integer(MIN_NB_OBS/2)
 )
 
 basis.3 <- create.fourier.basis(
   rangeval = range(time),
-  nbasis = min_nb_obs-1
+  nbasis = MIN_NB_OBS-1
 )
 
 par(mfrow=c(1,1))
@@ -464,7 +312,6 @@ lines(mean.fd(SP_pen_3$fd),lwd=2)
 image.plot(time,time,(cor(t(eval.fd(time, SP_pen_1$fd)))[1:length(time),])) 
 image.plot(time,time,(cor(t(eval.fd(time, SP_pen_2$fd)))[1:length(time),]))
 image.plot(time,time,(cor(t(eval.fd(time, SP_pen_3$fd)))[1:length(time),]))
-theme_classic()
 
 par(mfrow=c(1,1))
 ############################# FPCA
@@ -557,7 +404,7 @@ results_df <- data.frame(
 cluster_map_df <- results_df %>%
   dplyr::select(rank, cluster) %>%
   left_join(
-    gobm_paths %>% filter(path_id == .env$path_id) %>% dplyr::select(rank, lon, lat),
+    socat_paths %>% filter(path_id == .env$PATH_ID) %>% dplyr::select(rank, lon, lat),
     by = "rank"
   ) %>%
   dplyr::select(rank, lon, lat, cluster) %>%
@@ -584,77 +431,7 @@ ggplot(cluster_map_df, aes(x = lon, y = lat, fill = factor(cluster))) +
   theme_bw()
 
 
-#@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
-#@@@@@@@@@@@@@@@@@@@@@@@@@@@@ DEPTH MEASURES @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
-#@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
-library(roahd)
 
-time_val <- seq(0,4717, by=10)
-splines_chosen <- SP_pen_2$fd
-splines_value <- eval.fd(time_val, splines_chosen, Lfd=0)
-ranks <- as.integer(dimnames(splines_value)[[2]])
-
-band_depth <- BD(Data = t(splines_value))
-modified_band_depth <- MBD(Data = t(splines_value))
-
-depth_summary <- data.frame(
-  rank_id = ranks,
-  BD = band_depth,
-  MBD = modified_band_depth
-)
-
-c(
-  distinct_BD = length(unique(band_depth)),
-  distinct_MBD = length(unique(modified_band_depth))
-)
-
-head(depth_summary[order(-depth_summary$MBD), ], 6)
-
-# Median curve
-
-splines_fData <- fData(
-  grid = time_val,
-  values = t(splines_value)
-)
-
-# Calculate median curve using MBD
-median_curve <- median_fData(
-  fData = splines_fData,
-  type = "MBD"
-)
-
-matplot(
-  time_val,
-  splines_value,
-  type = "l",
-  lty = 1,
-  xlab = "Time",
-  ylab = "CO2 flux"
-)
-lines(time_val, as.numeric(median_curve$values), col = "black", lwd = 3)
-
-
-############################# MEI / MHI (Modified Epi/Hypograph Index)
-# The time spent by the curves of the sample above/below a given curve.
-
-MEI <- MEI(splines_value)
-MHI <- MHI(splines_value)
-
-
-fb_splines <- fbplot(
-  splines_value,
-  main = "Functional boxplot"
-)
-
-list(
-  magnitude_candidates = fb_magnitude$ID_out,
-  shape_candidates = fb_shape$ID_out
-)
-
-outliergram_splines <- outliergram(
-  splines_fData,
-  main = list("Splines", "Splines outliergram")
-)
 
 
 

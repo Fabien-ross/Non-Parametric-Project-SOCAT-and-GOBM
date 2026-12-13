@@ -72,6 +72,9 @@ time <- as.numeric(
     min(as.Date(fco2_space_time_df$date))
 )
 
+min_date <- min(as.Date(fco2_space_time_df$date))
+max_date <- max(as.Date(fco2_space_time_df$date))
+
 time_norm <- (time - min(time)) / (max(time) - min(time)) # Normalize time to [0,1] for numerical stability
 y <- as.matrix(fco2_space_time_df[, -1]) # Original observations
 n_obs <- colSums(!is.na(y)) # Number of observations per pixel

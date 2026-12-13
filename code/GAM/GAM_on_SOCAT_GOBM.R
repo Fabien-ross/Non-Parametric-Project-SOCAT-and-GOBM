@@ -89,7 +89,12 @@ GOBM_gam_seasonal_raw <- gam(
   knots = list(dayofyear = c(0.5, 366.5))
 )
 summary(GOBM_gam_seasonal_raw)
-plot(GOBM_gam_seasonal_raw, pages = 1, shade = TRUE)
+draw(GOBM_gam_seasonal_raw, ncol = 3) +
+  theme(
+    strip.background = element_blank(),
+    strip.text = element_text(face = "bold", size = 12),
+    axis.title = element_text(face = "bold")
+  )
 
 ############################# GAM with interactions
 SOCAT_gam_seasonal_raw_full <- gam(
