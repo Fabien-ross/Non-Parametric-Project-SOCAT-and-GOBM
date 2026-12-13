@@ -138,14 +138,24 @@ fdPar_obj <- fdPar(fdobj = basis, Lfdobj = 2, lambda = lambda)
 SP_pen <- smooth.basis(time_norm, y_complete[,good_ids], fdPar_obj)
 fco2_splines_pen <- eval.fd(time_grid, SP_pen$fd, Lfd=0)
 
+date_grid <- seq(
+  from = min_date,
+  to = max_date,
+  length.out = length(time_grid)
+)
+
 matplot(
-  time_grid,
+  date_grid,
   fco2_splines_pen,
   type = "l",
   lty = 1,
   xlab = "Time",
-  ylab = "fCO2"
+  ylab = "fCO2",
+  xaxt = "n"
 )
+axis.Date(1, at = pretty(date_grid, n = 15), format = "%b %Y")
+grid()
+
 
 par(mfrow=c(1,1))
 ############################# FPCA
