@@ -39,7 +39,11 @@ library(nlme)
 ## Data
 
 ```{r Data Loading and Preprocessing, echo=FALSE}
+<<<<<<< Updated upstream:code/GAM/space_time_covariates_reg.rmd
 socat <- read.csv("datasets/socat_clean.csv", header=TRUE)
+=======
+#socat <- read.csv("datasets/socat.csv", header=TRUE)
+>>>>>>> Stashed changes:code/space_time_covariates_reg.rmd
 socat_paths <- read.csv("datasets/socat_roads.csv", header=TRUE)
 lon <- read.csv("datasets/lon_grid.csv", header=TRUE)
 lat <- read.csv("datasets/lat_grid.csv", header=TRUE)
@@ -67,7 +71,7 @@ d <- socat_paths %>%
     is.finite(temp),
     is.finite(time)
   ) %>%
-  select(fco2, salinity, temp, time, dayofyear,date, lon, lat,rank,t,t_f,nobs,season,m) %>%
+  dplyr::select(fco2, salinity, temp, time, dayofyear,date, lon, lat,rank,t,t_f,nobs,season,m) %>%
   na.omit()
 d2 <- socat_paths %>%
   filter(as.Date(date) >= as.Date("2006-12-31"),
@@ -91,33 +95,42 @@ d2 <- socat_paths %>%
     is.finite(temp),
     is.finite(time)
   ) %>%
-  select(fco2, salinity, temp, time, dayofyear,date, lon, lat,rank,t,t_f,nobs,season,path_id,path_id_f) %>%
+  dplyr::select(fco2, salinity, temp, time, dayofyear,date, lon, lat,rank,t,t_f,nobs,season,path_id,path_id_f) %>%
   na.omit()
 ```
 
 ## Plot the target wrt covariates
 
 ```{r}
+my_theme <- theme(
+  panel.background = element_rect(fill = "white"),
+  plot.background = element_rect(fill = "white"),
+  panel.grid.major = element_line(color = "lightgray"),
+  panel.grid.minor = element_blank()
+)
+```
+
+```{r}
 plot_salinity <- ggplot(d) +
-  geom_point(aes(x = salinity, y = fco2), color = "darkblue", size = 0.5)
+  geom_point(aes(x = salinity, y = fco2), color = "darkblue", size = 0.5) + my_theme
 
 plot_temp <- ggplot(d) +
-  geom_point(aes(x = temp, y = fco2), color = "darkblue", size = 0.5)
+  geom_point(aes(x = temp, y = fco2), color = "darkblue", size = 0.5)+ my_theme
 
 plot_time <- ggplot(d) +
-  geom_point(aes(x = time, y = fco2), color = "darkblue", size = 0.5)
+  geom_point(aes(x = time, y = fco2), color = "darkblue", size = 0.5)+ my_theme
 
 plot_rank <- ggplot(d) +
-  geom_point(aes(x = rank, y = fco2), color = "darkblue", size = 0.5)
+  geom_point(aes(x = rank, y = fco2), color = "darkblue", size = 0.5)+ my_theme
 
 plot_nobs <- ggplot(d) +
-  geom_point(aes(x = nobs, y = fco2), color = "darkblue", size = 0.5)
+  geom_point(aes(x = nobs, y = fco2), color = "darkblue", size = 0.5)+ my_theme
 
 plot_yday <- ggplot(d) +
-  geom_point(aes(x = dayofyear, y = fco2), color = "darkblue", size = 0.5)
+  geom_point(aes(x = dayofyear, y = fco2), color = "darkblue", size = 0.5)+ my_theme
 
 grid.arrange(
-  plot_salinity, plot_temp, plot_time,
+  plot_salinity , plot_temp, plot_time,
   plot_rank, plot_nobs, plot_yday,
   ncol = 3, nrow = 2
 )
@@ -127,7 +140,7 @@ Do the same for the d2:
 
 ```{r}
 plot_salinity <- ggplot(d2) +
-  geom_point(aes(x = salinity, y = fco2), color = "darkblue", size = 0.5)
+  geom_point(aes(x = salinity, y = fco2), color = "darkblue", size = 0.5) 
 
 plot_temp <- ggplot(d2) +
   geom_point(aes(x = temp, y = fco2), color = "darkblue", size = 0.5)
@@ -151,17 +164,21 @@ grid.arrange(
 )
 ```
 
+<<<<<<< Updated upstream:code/GAM/space_time_covariates_reg.rmd
 Quick visual check if in winter and summer the nobs are distributed
 similarly
+=======
+Quick visual check if in winter and summer the nobs are distributed similarly
+>>>>>>> Stashed changes:code/space_time_covariates_reg.rmd
 
 ```{r}
 p_top <- ggplot(d, aes(x = rank, y = fco2, color = season)) +
   geom_point(size = 1) +
-  scale_color_manual(values = c("Winter" = "darkblue", "Summer" = "red"))
+  scale_color_manual(values = c("Winter" = "darkblue", "Summer" = "red"))+my_theme
 
 p_bottom <- ggplot(d, aes(x = rank, fill = season)) +
   geom_density(alpha = 0.4) +
-  scale_fill_manual(values = c("Winter" = "darkblue", "Summer" = "red"))
+  scale_fill_manual(values = c("Winter" = "darkblue", "Summer" = "red"))+my_theme
 
 p_top / p_bottom + plot_layout(heights = c(3, 1))
 
@@ -253,6 +270,16 @@ gam_simple_linear_temp  <- gam(
   method = "ML",
   knots = list(dayofyear = c(0.5, 366.5))
 )
+gam_simple_linear_temp_sal  <- gam(
+  fco2 ~ temp+salinity+
+    s(dayofyear, bs = "cc", k = 10)+ # seasonality ("cc" means "cyclic cubic splines")
+    s(time, bs = "cr", k = 10) +     # time cubic regression spline 
+    s(rank, bs = "cr", k = 4),      # spatial cubic regression spline 
+  
+  data = d,
+  method = "ML",
+  knots = list(dayofyear = c(0.5, 366.5))
+)
 
 ```
 
@@ -267,8 +294,11 @@ draw(gam_simple_linear_temp, residuals = TRUE, rug = FALSE)
 ```{r}
 comp1 <- anova(gam_simple_linear_sal, gam_simple_ML)
 comp2 <- anova(gam_simple_linear_temp, gam_simple_ML)
+comp3 <- anova(gam_simple_linear_temp_sal, gam_simple_ML)
 comp1
 comp2
+comp3
+AIC(gam_simple_linear_temp_sal, gam_simple_ML)
 ```
 
 Instead of doing a simultaneous hypothesis test for the linearity of
@@ -293,6 +323,18 @@ draw(m1_v1, residuals = TRUE, rug = FALSE)
 ```
 
 ```{r}
+plot_df1 <- d
+plot_df1$resid <- residuals(m1_v1)
+rank_res <- ggplot(plot_df1, aes(rank, residuals(m1_v1))) +
+  geom_point(alpha = 0.4)+
+  geom_smooth()
+time_res <- ggplot(plot_df1, aes(time, residuals(m1_v1))) +
+  geom_point(alpha = 0.4)+geom_smooth()
+  
+grid.arrange(time_res,rank_res, ncol = 2,nrow = 1)
+```
+
+```{r}
 test <- d
 test$res <- resid(m1_v1)
 
@@ -311,11 +353,12 @@ tp <- test %>%
   group_by(h) %>% summarise(gamma = 0.5*mean((res1 - res2)^2), n = n())
 
 ggplot(sp, aes(h, gamma)) + geom_point(aes(size = n)) + geom_hline(yintercept = var(test$res), lty = 2) +
-  labs(x = "rank distance (cells)", y = expression(hat(gamma)))
+  labs(x = "rank distance (cells)", y = expression(hat(gamma)))+my_theme
 ggplot(tp, aes(h, gamma)) + geom_point(aes(size = n)) + geom_hline(yintercept = var(test$res), lty = 2) +
   labs(x = "time lag (months)", y = expression(hat(gamma)))
 ```
 
+<<<<<<< Updated upstream:code/GAM/space_time_covariates_reg.rmd
 We can see here that there is a solid spatial correlation at short
 range, while the temporal correlation is weak this might be due to too
 big time lags or scarce data. This lead us to not further model the
@@ -332,6 +375,13 @@ less in winter since it might get quite cold again and there is a
 certain inertia. - month x rank: Bloom timing and strength change along
 the road (later and stronger toward the north), and the seasonal
 amplitude shifts between thermally and biologically dominated regions.
+=======
+We can see here that there is a solid spatial correlation at short range, while the temporal correlation is weak this might be due to too big time lags or scarce data. This lead us to not further model the temporal autocorrelation and focus on the spatial one!
+
+## What would an interaction change?
+
+We approach this question with physics informed interactions: **Hypotheses:** - temp x month: We know that warm water tends to emit fco2 and cold water tends to store it. So a potential mixed effect could be that e.g. suppose in winter we have unusualy high temperatures for a short while but this would lead to fco2 emition but maybe this effect is less in winter since it might get quite cold again and there is a certain inertia. - month x rank: Bloom timing and strength change along the road (later and stronger toward the north), and the seasonal amplitude shifts between thermally and biologically dominated regions.
+>>>>>>> Stashed changes:code/space_time_covariates_reg.rmd
 
 TODOOOOOO
 
@@ -365,9 +415,13 @@ plot_ly(
 
 # M2 - CODE
 
+<<<<<<< Updated upstream:code/GAM/space_time_covariates_reg.rmd
 We now define a more intricate model, we implement the spatial
 correlation. Since the ranks are not unique we have issues fitting it
 directly via corExp()...
+=======
+We now define a more intricate model, we implement the spatial correlation. Since the ranks are not unique we have issues fitting it directly via corExp()...
+>>>>>>> Stashed changes:code/space_time_covariates_reg.rmd
 
 ```{r}
 m2 <- gam(
@@ -418,5 +472,9 @@ summary(m3)
 draw(m3, residuals = TRUE, rug = FALSE)
 ```
 
+<<<<<<< Updated upstream:code/GAM/space_time_covariates_reg.rmd
 TODO, find better space correlation method M2 implement mixed effect in
 M1 hierarchical model in M3
+=======
+TODO, find better space correlation method M2 implement mixed effect in M1 hierarchical model in M3
+>>>>>>> Stashed changes:code/space_time_covariates_reg.rmd
