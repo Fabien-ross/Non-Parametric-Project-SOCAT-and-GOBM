@@ -10,6 +10,7 @@ library(sf)
 library(rnaturalearth)
 library(tidyr)
 library(dplyr)
+library(glue)
 
 socat <- read.csv("datasets/socat_clean.csv", header=TRUE)
 gobm <- read.csv("datasets/gobm_clean.csv", header=TRUE)
@@ -243,12 +244,12 @@ select_path_pixels <- function(data, nodes_list, width = 0.5) {
     # Sort pixels according to path direction
     selected <- selected[order(positions[keep]), ]
     
-    # Assign rank along the path
-    selected$rank <- seq_len(nrow(selected))
+    # Assign space_1D along the path
+    selected$space_1D <- seq_len(nrow(selected))
     selected$path_id <- paste0("Path ", k)
     
     # Sort according to path direction
-    selected <- selected[order(selected$rank), ]
+    selected <- selected[order(selected$space_1D), ]
     
     selected
   })
@@ -407,7 +408,7 @@ plot_path_pixels(
 transects_socat <- floored_socat %>%
   inner_join(
     transects %>%
-      dplyr::select(lon, lat, path_id, rank),
+      dplyr::select(lon, lat, path_id, space_1D),
     by = c("lon", "lat")
   )
 
@@ -415,7 +416,7 @@ transects_socat <- floored_socat %>%
 transects_socat_counts <- floored_counts %>%
   inner_join(
     transects %>%
-      dplyr::select(lon, lat, path_id, rank),
+      dplyr::select(lon, lat, path_id, space_1D),
     by = c("lon", "lat")
   )
 
@@ -439,8 +440,90 @@ ggplot(transects_socat_counts, aes(x = lon, y = lat, fill = n_times)) +
   theme_bw()
 
 
+#############ZOOMED
+
+plot_zoom_path <- function(id) {
+  
+  selected <- transects %>%
+    filter(path_id == id)
+  
+  if (nrow(selected) == 0) {
+    stop("No pixels found for this path.")
+  }
+  
+  # Select the closest pixel to each 10% position
+  path_labels <- selected %>%
+    arrange(space_1D) %>%
+    mutate(
+      label = round((space_1D - min(space_1D)) /
+                      (max(space_1D) - min(space_1D)), 1)
+    ) %>%
+    slice(
+      match(
+        sapply(
+          seq(min(space_1D), max(space_1D), length.out = 11),
+          \(x) which.min(abs(space_1D - x))
+        ),
+        seq_along(space_1D)
+      )
+    )
+  
+  ggplot() +
+    
+    # Continents / missing pixels
+    geom_tile(
+      data = missing_pixels,
+      aes(x = lon, y = lat),
+      fill = "grey80"
+    ) +
+    
+    # Pixels used for the selected path
+    geom_tile(
+      data = selected,
+      aes(x = lon, y = lat),
+      fill = "lightblue"
+    ) +
+    
+    # Red dots at each proportion milestone
+    geom_point(
+      data = path_labels,
+      aes(x = lon, y = lat),
+      color = "red",
+      size = 2
+    ) +
+    
+    # Proportion labels slightly above each dot
+    geom_text(
+      data = path_labels,
+      aes(x = lon, y = lat, label = label),
+      color = "red",
+      size = 3,
+      vjust = -0.8
+    ) +
+    
+    coord_equal(
+      xlim = range(selected$lon) + c(-3, 3),
+      ylim = range(selected$lat) + c(-3, 3),
+      expand = FALSE
+    ) +
+    
+    labs(
+      title = id,
+      x = "Longitude",
+      y = "Latitude"
+    ) +
+    
+    theme_bw() +
+    theme(
+      panel.grid = element_blank()
+    )
+}
+
+plot_zoom_path(id = "Path 4")
+
+
 # Write it in a csv
-# write.csv(transects_socat, "datasets/socat_roads_2.csv", row.names = FALSE)
+#write.csv(transects_socat, "datasets/socat_roads.csv", row.names = FALSE)
 
 #### apply the paths to GOBM: 
 # apply also the time mask
@@ -461,12 +544,12 @@ gobm_masked <- gobm %>%
 transects_gobm <- gobm_masked %>%
   inner_join(
     transects %>%
-      dplyr::select(lon, lat, path_id, rank),
+      dplyr::select(lon, lat, path_id, space_1D),
     by = c("lon", "lat")
   )
 
 transects_gobm_counts <- transects_gobm %>%
-  group_by(lon, lat, path_id, rank) %>%
+  group_by(lon, lat, path_id, space_1D) %>%
   summarise(
     n_times = n(),
     .groups = "drop"
@@ -481,5 +564,5 @@ cat("Unique dates in SOCAT:", n_distinct(socat$date), "\n")
 
 cat("Unique dates in masked GOBM:", n_distinct(gobm_masked$date), "\n")
 
-write.csv(transects_gobm, "datasets/gobm_roads.csv", row.names = FALSE)
+#write.csv(transects_gobm, "datasets/gobm_roads.csv", row.names = FALSE)
 
