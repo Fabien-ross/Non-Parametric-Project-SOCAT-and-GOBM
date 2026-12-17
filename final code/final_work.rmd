@@ -1,0 +1,587 @@
+---
+title: "Spatiotemporal Variability of Oceanic CO₂ Partial Pressure: Combining Sparse SOCAT Observations with Global Ocean Biogeochemical Models (GOBMs)"
+date: "2026-17-11"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    number_sections: false
+    code_folding: show
+    df_print: paged
+    theme: flatly
+    highlight: tango
+editor_options:
+  chunk_output_type: console
+  markdown:
+    wrap: 72
+---
+
+```{r Nice commands, echo=FALSE}
+
+# cmd+opt+I to create new cell
+#
+#
+
+```
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE, message = FALSE, warning = TRUE,
+  fig.width = 7, fig.height = 4.5, fig.align = "center",
+  cache = FALSE
+)
+
+knitr::opts_knit$set(root.dir = normalizePath("C:/Users/ROSSET/Documents/Docs/Polimi/Stats/Project"))
+#knitr::opts_knit$set(root.dir = normalizePath("~/Documents/Politecnico di Milano/NS/Non-Parametric-Project-SOCAT-and-GOBM"))
+
+```
+
+```{r libraries, echo=FALSE}
+library(knitr)
+library(data.table)
+library(ggplot2)
+library(sf)
+library(rnaturalearth)
+library(tidyr)
+library(dplyr)
+library(glue)
+library(lubridate)
+library(gridExtra)
+library(mgcv)
+library(gratia)
+library(patchwork)
+library(nlme)
+library(imputeTS)
+library(fda)
+library(plotly)
+library(kableExtra)
+```
+
+```{r Data_Loading_and_Preprocessing, echo=FALSE}
+
+socat <- read.csv("datasets/socat_clean.csv", header=TRUE)
+gobm <- read.csv("datasets/gobm_clean.csv", header=TRUE)
+lon <- read.csv("datasets/lon_grid.csv", header=TRUE)
+lat <- read.csv("datasets/lat_grid.csv", header=TRUE)
+socat_paths <- read.csv("datasets/socat_roads.csv", header=TRUE)
+all_pixels <- expand.grid(
+  lon = lon[[1]],
+  lat = lat[[1]]
+)
+
+missing_pixels <- anti_join(
+  all_pixels,
+  distinct(socat, lon, lat),
+  by = c("lon", "lat")
+)
+```
+
+```{r Constant values}
+TIME_INTERVAL <-as.Date(c("2008-05-30", "2020-03-31"))
+PATH_ID_EXAMPLE <- "Path 1"
+```
+
+# Introduction
+
+We are representing a company that generates **carbon removal
+certificates** by removing CO₂ directly from the ocean (direct ocean
+capture). Our objective is to identify the most profitable ship routes
+in the North Atlantic for ocean based carbon removal.
+
+To support this decision, accurately estimating surface-ocean CO₂ levels
+(fCO₂) along potential routes is essential. We have the comprehensive
+theoretical data set (GOBM) obtained through physical and chemical
+models as well as an empirical data set (SOCAT) which has a lot of
+missing values. However, by plotting time series, it was evident that
+there was an important **bias** in the GOBM data set.
+
+We thus would like to use the SOCAT data set, despite its sparsity, to
+estimate time-series and space behavior along a few selected paths and
+possibly generalize the study to any – new – path.
+
+Firstly, we will fit uni-dimensional spline models both spatially and
+temporally leveraging dependencies and correlation between curves to
+help interpolation and spline stability. Secondly, generalized additive
+models (GAM) will allow to build a multivariate model.
+
+## Glossary
+
+- GOBM : Global Ocean Biogeochemical Model
+- SOCAT : Surface Ocean CO₂ Atlas
+- pixel : a grid cell of 1°×1°
+- 
+
+# I - Pre-processing
+
+## 1) Data exploration
+
+We use a gridded version of the SOCAT data set which associates a value
+of fCO₂ to a given time and 1°×1° pixel. We focus on the North Atlantic
+and specifically on several selected paths. We focus on a time period
+with enough observations [to be defined].
+
+```{r dataset-summary, echo=FALSE}
+summary_table <- data.frame(
+  Metric = c(
+    "Mean fCO2",
+    "SD fCO2",
+    "Number of observations",
+    "Date range",
+    "Number of dates (months)"
+  ),
+  Value = c(
+    round(mean(socat$fco2, na.rm = TRUE), 2),
+    round(sd(socat$fco2, na.rm = TRUE), 2),
+    nrow(socat),
+    paste(
+      min(as.Date(socat$date), na.rm = TRUE),
+      "to",
+      max(as.Date(socat$date), na.rm = TRUE)
+    ),
+    length(unique(socat$date))
+  )
+)
+
+kable(summary_table,
+      col.names = c("Indicator", "Value"),
+      caption = "Some statistics of the SOCAT dataset",
+      align = "ll")
+```
+
+```{r, echo=FALSE}
+counts <- socat %>%
+  group_by(lon, lat) %>%
+  summarise(n_times = n(), .groups = "drop")
+
+# Distribution of the number of measurements
+ggplot(counts, aes(x = n_times)) +
+  geom_histogram(binwidth = 1, color = "black", fill = "steelblue") +
+  labs(
+    x = "Number of time observations per pixel",
+    y = "Number of pixels",
+    title = "Distribution of temporal observations per pixel"
+  ) +
+  theme_bw()
+```
+
+Only a handful of pixels have a consistent number of observations i.e.
+interpretable time series.
+
+```{r, echo=FALSE}
+# Distribution of the number of measurements per month
+ggplot(socat, aes(x = time)) +
+  geom_histogram(binwidth = 1, color = "black", fill = "steelblue") +
+  labs(
+    x = "Time step",
+    y = "Number of observations",
+    title = "Distribution of observations over time"
+  ) +
+  theme_bw()
+```
+
+The fCO₂ measurements were also not uniform time-wise.
+
+```{r, echo=FALSE}
+ggplot(counts, aes(x = lon, y = lat)) +
+  geom_tile(aes(fill = n_times)) +
+  geom_tile(
+    data = missing_pixels,
+    aes(x = lon, y = lat),
+    fill = "grey80"
+  ) +
+  scale_fill_viridis_c(
+    name = "Number of\ntime observations"
+  ) +
+  coord_fixed() +
+  labs(
+    x = "Longitude",
+    y = "Latitude",
+    title = "Spatial distribution of fCO2 observations"
+  ) +
+  theme_bw()
+```
+
+We are able to see different maritime routes only by plotting the number
+of observations because the SOCAT values are measured by commercial
+ships that always take the shorter route (such as the Sweden to
+Greenland route or the England to South America route).
+
+```{r, echo=FALSE}
+
+ggplot() +
+  
+  # Transect paths (ordered by space_1D)
+  geom_path(
+    data = socat_paths %>% arrange(path_id, space_1D),
+    aes(
+      x = lon, y = lat,
+      color = path_id,
+      group = path_id
+    ),
+    linewidth = 1
+  ) +
+  
+  # Missing pixels
+  geom_tile(
+    data = missing_pixels,
+    aes(x = lon, y = lat),
+    fill = "grey80"
+  ) +
+  
+  geom_point(
+    data = socat_paths,
+    aes(x = lon, y = lat, color = path_id),
+    size = 2
+  ) +
+  
+  coord_equal() +
+  theme_minimal() +
+  
+  labs(
+    title = "",
+    x = "Longitude",
+    y = "Latitude",
+    color = "Paths"
+  )
+```
+
+## 2) Path selection
+
+We select 4 paths in the North Atlantic that provide the most
+observation possible in order to have less scarcity. The study them
+becomes 1 dimensional, the dimension being the path flatten (no geometry
+involved).
+
+```{r, echo=FALSE}
+plot_zoom_path <- function(id) {
+  
+  selected <- socat_paths %>%
+    filter(path_id == id) %>%
+    arrange(space_1D)
+  
+  if (nrow(selected) == 0) {
+    stop("No pixels found for this path.")
+  }
+  
+  # Select the closest pixel to each 10% position
+  path_labels <- selected %>%
+    mutate(
+      label = round(
+        (space_1D - min(space_1D)) /
+          (max(space_1D) - min(space_1D)), 1
+      )
+    ) %>%
+    slice(
+      sapply(
+        seq(min(space_1D), max(space_1D), length.out = 11),
+        \(x) which.min(abs(space_1D - x))
+      )
+    )
+  
+  ggplot() +
+    
+    # Continents / missing pixels
+    geom_tile(
+      data = missing_pixels,
+      aes(x = lon, y = lat),
+      fill = "grey80"
+    ) +
+    
+    # Pixels used for the selected path
+    geom_tile(
+      data = selected,
+      aes(x = lon, y = lat),
+      fill = "lightblue"
+    ) +
+    
+    # Transect path
+    geom_path(
+      data = selected,
+      aes(x = lon, y = lat, group = path_id),
+      color = "steelblue",
+      linewidth = 1
+    ) +
+    
+    # Selected nodes in the same colour as the path
+    geom_point(
+      data = selected,
+      aes(x = lon, y = lat),
+      color = "steelblue",
+      size = 2
+    ) +
+    
+    # 10% milestones
+    geom_point(
+      data = path_labels,
+      aes(x = lon, y = lat),
+      color = "red",
+      size = 2
+    ) +
+    
+    # Proportion labels
+    geom_text(
+      data = path_labels,
+      aes(x = lon, y = lat, label = label),
+      color = "red",
+      size = 3,
+      vjust = -0.8
+    ) +
+    
+    coord_equal(
+      xlim = range(selected$lon) + c(-3, 3),
+      ylim = range(selected$lat) + c(-3, 3),
+      expand = FALSE
+    ) +
+    
+    labs(
+      title = glue("{id} and its proportions"),
+      x = "Longitude",
+      y = "Latitude"
+    ) +
+    
+    theme_bw() +
+    theme(
+      panel.grid = element_blank()
+    )
+}
+
+plot_zoom_path(id = "Path 1")
+plot_zoom_path(id = "Path 2")
+plot_zoom_path(id = "Path 3")
+plot_zoom_path(id = "Path 4")
+```
+
+```{r, echo=FALSE}
+socat_paths %>%
+  mutate(date = as.Date(date)) %>%
+  count(path_id, date) %>%
+  ggplot(aes(x = date, y = n)) +
+  
+  geom_col(fill = "grey50") +
+  
+  facet_wrap(~path_id, ncol = 1) +
+  
+  scale_x_date(
+    date_breaks = "12 months",
+    date_labels = "%b %Y"
+  ) +
+  
+  geom_vline(
+    xintercept = TIME_INTERVAL,
+    color = "red",
+    linetype = "dashed",
+    linewidth = 0.8
+  ) +
+  
+  labs(
+    title = "Number of observations per date along each path",
+    x = NULL,
+    y = "Observations"
+  ) +
+  
+  theme_minimal() +
+  
+  theme(
+    strip.text = element_text(face = "bold", size = 11),
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    panel.spacing = unit(1, "lines")
+  )
+```
+
+We choose a time period as wide as possible with a sufficient number of
+information for all 4 paths. The selected period is May 2008 to March
+2020 *Remark : Path 3 last time values and Path 4 first time values may
+be problematic as almost completely missing.*
+
+```{r, echo=FALSE}
+
+plot_data <- socat_paths %>%
+  filter(as.Date(date) >= TIME_INTERVAL[1]) %>%
+  filter(as.Date(date) <= TIME_INTERVAL[2]) %>%
+  filter(path_id == PATH_ID_EXAMPLE) %>%
+  mutate(date = as.Date(date))
+
+years <- seq(
+  lubridate::year(min(plot_data$date, na.rm = TRUE)),
+  lubridate::year(max(plot_data$date, na.rm = TRUE))
+)
+
+seasons <- data.frame(
+  xmin = as.Date(c(
+    paste0(years, "-04-01"), #april to...
+    paste0(years, "-10-01")  #october
+  ), format = "%Y-%m-%d"),
+  xmax = as.Date(c(
+    paste0(years, "-10-01"),    #october to...
+    paste0(years + 1, "-04-01") #april
+  ), format = "%Y-%m-%d"),
+  season = rep(c("Summer", "Winter"), each = length(years))
+)
+
+ggplot(plot_data, aes(
+  x = date,
+  y = fco2,
+  group = space_1D,
+  color = factor(space_1D)
+)) +
+  geom_rect(
+    data = seasons,
+    aes(
+      xmin = xmin,
+      xmax = xmax,
+      ymin = 150,
+      ymax = 500,
+      fill = season
+    ),
+    inherit.aes = FALSE,
+    alpha = 0.2
+  ) +
+  geom_line(linewidth = 0.8) +
+  geom_point(size = 1.5) +
+  scale_fill_manual(
+    values = c(
+      "Summer" = "lightyellow",
+      "Winter" = "lightblue"
+    )
+  ) +
+  scale_color_grey(start = 0, end = 0.95) +
+  scale_x_date(
+    date_breaks = "12 months",
+    date_labels = "%b %Y"
+  ) +
+  labs(
+    title = glue("SOCAT time series for fCO₂ along {PATH_ID_EXAMPLE}"),
+    x = "Date",
+    y = "fCO₂"
+  ) +
+  theme_minimal() +
+  theme(
+    legend.position = "none",
+    axis.text.x = element_text(angle = 45, hjust = 1)
+  )
+```
+
+Informations about each path:
+
+```{r pixel-statistics, echo=FALSE}
+
+# Calculate pixel statistics
+pixel_summary <- socat_paths %>%
+  group_by(path_id, space_1D) %>%
+  summarise(
+    n_obs = sum(!is.na(fco2)),
+    .groups = "drop"
+  ) %>%
+  group_by(path_id) %>%
+  mutate(
+    total_dates = n_distinct(socat_paths$date[socat_paths$path_id == first(path_id)]),
+    proportion = 100 * n_obs / total_dates
+  ) %>%
+  ungroup()
+
+# Reshape into a compact wide table
+pixel_wide <- pixel_summary %>%
+  mutate(
+    value = case_when(
+      proportion < 25 ~ cell_spec(
+        sprintf("%d (%.1f%%)", n_obs, proportion),
+        background = "#FADBD8"
+      ),
+      proportion > 75 ~ cell_spec(
+        sprintf("%d (%.1f%%)", n_obs, proportion),
+        background = "#D5F5E3"
+      ),
+      TRUE ~ sprintf("%d (%.1f%%)", n_obs, proportion)
+    )
+  ) %>%
+  select(path_id, space_1D, value) %>%
+  pivot_wider(
+    names_from = space_1D,
+    values_from = value,
+    names_prefix = "Pixel_"
+  ) %>%
+  arrange(path_id)
+
+kable(
+  pixel_wide,
+  caption = "Pixel coverage per path",
+  align = "l",
+  escape = FALSE
+)
+```
+
+```{r time-statistics, echo=FALSE}
+
+# Calculate statistics for each date
+time_summary <- socat_paths %>%
+  mutate(date = as.Date(date)) %>%
+  group_by(path_id, date) %>%
+  summarise(
+    n_obs = n_distinct(space_1D[!is.na(fco2)]),
+    .groups = "drop"
+  ) %>%
+  group_by(path_id) %>%
+  mutate(
+    total_pixels = n_distinct(
+      socat_paths$space_1D[socat_paths$path_id == first(path_id)]
+    ),
+    proportion = 100 * n_obs / total_pixels
+  ) %>%
+  ungroup()
+
+time_wide <- time_summary %>%
+  mutate(
+    value = case_when(
+      proportion < 25 ~ cell_spec(
+        sprintf("%d (%.1f%%)", n_obs, proportion),
+        background = "#FADBD8"
+      ),
+      proportion > 75 ~ cell_spec(
+        sprintf("%d (%.1f%%)", n_obs, proportion),
+        background = "#D5F5E3"
+      ),
+      TRUE ~ sprintf("%d (%.1f%%)", n_obs, proportion)
+    )
+  ) %>%
+  select(path_id, date, value) %>%
+  pivot_wider(
+    names_from = date,
+    values_from = value,
+    names_prefix = "Date_",
+    values_fill = "0 (0.0%)"
+  ) %>%
+  arrange(path_id)
+
+kable(
+  time_wide,
+  caption = "Pixel coverage per date and path",
+  align = "l",
+  escape = FALSE
+)
+```
+
+## 3) Preliminary analysis
+
+SOCAT versus GOBM
+
+```{r}
+# seasonlity + bias comparison
+```
+
+# II - Spline Analysis
+
+We remark a seasonal behaviour and a time trend (increasing) in the GOBM
+and we would like to estimate it in the SOCAT. However, scarcity of the
+data doesn't allow for nice spline estimation of time series. Since we
+want to estimate seasonality for every step of the path (every pixel) we
+would like to share information from well represented data to ill
+represented data. However, seasonality makes the time series analysis
+very noisy.
+
+```{r}
+# noisy splines of SOCAT
+```
+
+```{r}
+# Space dependency of GOBM
+```

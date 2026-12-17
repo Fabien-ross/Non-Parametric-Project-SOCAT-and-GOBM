@@ -1,0 +1,39 @@
+STORY : We are representing a company that generates carbon removal certificates by removing CO2 directly from the ocean (direct ocean capture). Our objective is to identify the most profitable ship routes in the North Atlantic for oceanbased carbon removal. To support this decision, accurately estimating surface-ocean CO2 levels (fCO2) along potential routes is essential.
+We have the theoretical dataset (GOBM) but using empirical data (SOCAT) it was evident that there was an important bias in this dataset. We thus would like to use SOCAT, despite a lot of missing values, to estimate time-series and space behaviour along some selected paths.
+
+I - Single dimension spline analysis
+
+1) We remarked a seasonal behaviour and a time trend (increasing) in the GOBM and we would like to estimate it in the SOCAT. However, scarcity of the data doesn't allow for nice spline estimation of time series. Since we want to estimate seasonality for every step of the path (every pixel) we would like to share information from well represented data to ill represented data. However, seasonality makes the time series analysis very noisy.
+
+2) We remarked an important correlation of the paths shape (spatially) for each date in the GOBM. The paths are also generally way smoother than the time series which supports our idea of trying to interpolate values. We thus assume that there is such a correlation also in the SOCAT. We fit a spline model to spatially well represented space series (each curve is the fco2 distribution for a specific month). We then want to share information of those fitted curves to the ill represented data. We use fpca and share components (eigenfunction) by optimizing a penalized OLS using scarce data (see theory). We then obtain a fitted curve for every months.
+
+3) We evaluate the results of this curve fitting through several processes:
+- evaluation of the whole process (wideness of intervals for example, RMSE, ...)
+- pointwise confidence intervals of the fpca
+- depth measure : we spot outliers and check if their outlier status is legit or if it was a very ill represented month
+We remove the fitted values for the ill reconstructed curves.
+
+4) Once we have obtained reconstructed data, we can switch back to the time series analysis. We fit splines again and this time, we have way more regularity. We compare the spline construction on raw data, on reconstructed data, on data itself and on GOBM. We then quantify the bias of GOBM, compare seasonality and discuss for the 4 paths chosen which one to select during the year. We also select the zone on each path where it seems easier to remove carbon (we do an analysis also based on distance to the shore, icebergs, number of boats using this road, fishing boats or whatever).
+
+II - GAM
+
+1) We are not wholely satisfied with the single dimension spline and would like to fit directly a model that tackles the spatio-temporal dimension but also salinity and temperature altogether. We first fit a simple GAM model at first.
+
+2) Then we fit a GAM model that include spatial correlation
+
+3) [BONUS] Then we fit one that includes multiple paths (mainly on the temporal side because paths are spatially very different).
+
+FOR EACH GAM we also apply it to GOBM and we visualize and compare to the GAM and spline results:
+- the seasonality
+- the trend
+- the spatial path
+We also integrate a separate study on the temperature.
+
+III - CONCLUSION
+
+We have obtained:
+- a spline procedure that can treat scarce data
+- a GAM model that includes spatial correlation (and potentially a hierchical structure)
+
+
+

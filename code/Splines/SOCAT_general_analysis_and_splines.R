@@ -30,17 +30,18 @@ missing_pixels <- anti_join(
 
 # remove probable errors of measure
 socat_paths <- socat_paths %>%
-  filter(fco2 <= 1000 | is.na(fco2)) %>%
-  filter(as.Date(date) >= as.Date("2004-12-31"))
+  filter(fco2 <= 1000 | is.na(fco2))
 
 ############################# PATH, VAR SELECTION | VISUALIZATION OF THE DATA
 PATH_ID = "Path 1"  #SELECT THE PATH TO ANALYZE
-MIN_NB_OBS <- 50    #SELECT THE PIXELS TO KEEP ON THIS PATH
+MIN_NB_OBS <- 0    #SELECT THE PIXELS TO KEEP ON THIS PATH
 
 #@@@ HISTOGRAM OF MEASURES
 
 socat_paths %>%
   filter(path_id == PATH_ID) %>%
+  filter(as.Date(date) >= as.Date("2008-05-30")) %>%
+  filter(as.Date(date) <= as.Date("2020-03-31")) %>%
   mutate(date = as.Date(date)) %>%
   count(date) %>%
   ggplot(aes(x = date, y = n)) +
@@ -76,13 +77,13 @@ y_var <- "fco2" #possible to choose temperature
 
 socat_paths %>%
   filter(path_id == PATH_ID) %>%
-  ggplot(aes(x = rank, y = .data[[y_var]], group = date, color = date)) +
+  ggplot(aes(x = space_1D, y = .data[[y_var]], group = date, color = date)) +
   geom_line(linewidth = 0.8) +
   geom_point(size = 1.5) +
   scale_color_grey(start = 0, end = 0.95) +
   labs(
     title = glue("Spatial distribution of {y_var} along {PATH_ID}"),
-    x = "Position along the path (pixel rank)",
+    x = "Position along the path (pixel space_1D)",
     y = y_var
   ) +
   theme_minimal() +
@@ -92,6 +93,8 @@ socat_paths %>%
 
 # Convert dates and identify the years
 plot_data <- socat_paths %>%
+  filter(as.Date(date) >= as.Date("2008-05-30")) %>%
+  filter(as.Date(date) <= as.Date("2020-03-31")) %>%
   filter(.data$path_id == .env$PATH_ID) %>%
   mutate(date = as.Date(date))
 
@@ -115,8 +118,8 @@ seasons <- data.frame(
 ggplot(plot_data, aes(
   x = date,
   y = .data[[y_var]],
-  group = rank,
-  color = factor(rank)
+  group = space_1D,
+  color = factor(space_1D)
 )) +
   geom_rect(
     data = seasons,
@@ -166,7 +169,7 @@ create_fco2_space_time_df <- function(path_id, k) {
     dplyr::filter(.data$path_id == .env$path_id) %>%
     dplyr::mutate(
       date = as.Date(date),
-      pixel = rank
+      pixel = space_1D
     ) %>%
     dplyr::select(date, pixel, fco2) %>%
     tidyr::pivot_wider(
@@ -291,7 +294,8 @@ matplot(
   type = "l",
   lty = 1,
   xlab = "Time",
-  ylab = "CO2 flux"
+  ylab = "fCO2",
+  title = "Bspline fitting"
 )
 
 par(mfrow=c(1,1))
@@ -394,22 +398,22 @@ withr::with_seed(4, {
 plot(fda_warping)
 
 ############################# CLUSTER VISUALIZATION
-ranks <- as.integer(dimnames(splines_value)[[2]])
+space_1Ds <- as.integer(dimnames(splines_value)[[2]])
 clusters <- fda_warping$memberships
 results_df <- data.frame(
-  rank = ranks,
+  space_1D = space_1Ds,
   cluster = clusters
 )
 
 cluster_map_df <- results_df %>%
-  dplyr::select(rank, cluster) %>%
+  dplyr::select(space_1D, cluster) %>%
   left_join(
-    socat_paths %>% filter(path_id == .env$PATH_ID) %>% dplyr::select(rank, lon, lat),
-    by = "rank"
+    socat_paths %>% filter(path_id == .env$PATH_ID) %>% dplyr::select(space_1D, lon, lat),
+    by = "space_1D"
   ) %>%
-  dplyr::select(rank, lon, lat, cluster) %>%
+  dplyr::select(space_1D, lon, lat, cluster) %>%
   distinct() %>%
-  arrange(rank)
+  arrange(space_1D)
 
 ggplot(cluster_map_df, aes(x = lon, y = lat, fill = factor(cluster))) +
   geom_tile() +

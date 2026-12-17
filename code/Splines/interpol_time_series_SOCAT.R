@@ -20,16 +20,6 @@ socat_paths <- read.csv("datasets/socat_roads.csv", header=TRUE)
 lon <- read.csv("datasets/lon_grid.csv", header=TRUE)
 lat <- read.csv("datasets/lat_grid.csv", header=TRUE)
 
-all_pixels <- expand.grid(
-  lon = lon[[1]],
-  lat = lat[[1]]
-)
-missing_pixels <- anti_join(
-  all_pixels,
-  distinct(socat, lon, lat),
-  by = c("lon", "lat")
-)
-
 # remove probable errors of measure
 socat_paths <- socat_paths %>%
   filter(fco2 <= 1000 | is.na(fco2)) %>%
@@ -50,7 +40,7 @@ create_fco2_space_time_df <- function(path_id) {
     filter(.data$path_id == .env$path_id) %>%
     mutate(
       date = as.Date(date),
-      pixel = rank
+      pixel = space_1D
     ) %>%
     dplyr::select(date, pixel, fco2) %>%
     pivot_wider(

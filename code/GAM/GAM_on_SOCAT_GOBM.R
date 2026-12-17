@@ -26,16 +26,16 @@ lat <- read.csv("datasets/lat_grid.csv", header=TRUE)
 PATH_ID = "Path 1"  #SELECT THE PATH TO ANALYZE
 MIN_NB_OBS <- 70    #SELECT THE PIXELS TO KEEP ON THIS PATH
 
-good_ranks <- SOCAT_paths %>%
+good_space_1Ds <- SOCAT_paths %>%
   filter(path_id == PATH_ID) %>%
-  group_by(rank) %>%
+  group_by(space_1D) %>%
   summarise(
     n_obs = sum(!is.na(fco2)),
     .groups = "drop"
   ) %>%
   filter(n_obs > MIN_NB_OBS) %>%
-  arrange(rank) %>%
-  pull(rank)
+  arrange(space_1D) %>%
+  pull(space_1D)
 
 ############################# FILTERING OF THE DATA
 SOCAT_seasonal_df <- SOCAT_paths %>%
@@ -43,8 +43,8 @@ SOCAT_seasonal_df <- SOCAT_paths %>%
   filter(as.Date(date) <= as.Date("2019-12-31")) %>%
   dplyr::filter(.data$path_id == PATH_ID) %>%
   dplyr::mutate(date = as.Date(date)) %>%
-  dplyr::select(date, rank, fco2) %>%
-  filter(rank %in% good_ranks)
+  dplyr::select(date, space_1D, fco2) %>%
+  filter(space_1D %in% good_space_1Ds)
 
 SOCAT_seasonal_df$time <- as.numeric(SOCAT_seasonal_df$date - min(SOCAT_seasonal_df$date)) # time index
 SOCAT_seasonal_df$dayofyear <- yday(SOCAT_seasonal_df$date) # 1 to 366
@@ -54,9 +54,9 @@ GOBM_seasonal_df <- GOBM_paths %>%
   filter(as.Date(date) <= as.Date("2019-12-31")) %>%
   dplyr::filter(.data$path_id == PATH_ID) %>%
   dplyr::mutate(date = as.Date(date)) %>%
-  dplyr::select(date, rank, fco2) %>%
+  dplyr::select(date, space_1D, fco2) %>%
   filter(!is.na(fco2)) %>%
-  filter(rank %in% good_ranks)
+  filter(space_1D %in% good_space_1Ds)
 
 GOBM_seasonal_df$time <- as.numeric(GOBM_seasonal_df$date - min(GOBM_seasonal_df$date)) # time index
 GOBM_seasonal_df$dayofyear <- yday(GOBM_seasonal_df$date) # 1 to 366
@@ -64,7 +64,7 @@ GOBM_seasonal_df$dayofyear <- yday(GOBM_seasonal_df$date) # 1 to 366
 ############################# GAM with no interactions
 SOCAT_gam_seasonal_raw <- gam(
   fco2 ~
-    s(rank, bs = "cr", k = 4) +      # spatial dependency
+    s(space_1D, bs = "cr", k = 4) +      # spatial dependency
     s(time, bs = "cr", k = 10) +     # time trend
     s(dayofyear, bs = "cc", k = 10), # seasonality ("cc" means "cyclic cubic splines")
   data = SOCAT_seasonal_df,
@@ -81,7 +81,7 @@ draw(SOCAT_gam_seasonal_raw, ncol = 3) +
 
 GOBM_gam_seasonal_raw <- gam(
   fco2 ~
-    s(rank, bs = "cr", k = 4) +      # spatial dependency
+    s(space_1D, bs = "cr", k = 4) +      # spatial dependency
     s(time, bs = "cr", k = 10) +     # time trend
     s(dayofyear, bs = "cc", k = 10), # seasonality ("cc" means "cyclic cubic splines")
   data = GOBM_seasonal_df,
@@ -99,10 +99,10 @@ draw(GOBM_gam_seasonal_raw, ncol = 3) +
 ############################# GAM with interactions
 SOCAT_gam_seasonal_raw_full <- gam(
   fco2 ~
-    s(rank, bs = "cr", k = 4) +        # spatial dependency
+    s(space_1D, bs = "cr", k = 4) +        # spatial dependency
     s(time, bs = "cr", k = 10) +       # time trend
     s(dayofyear, bs = "cc", k = 10) +  # seasonality
-    ti(dayofyear, rank,                # interaction space/seasonality
+    ti(dayofyear, space_1D,                # interaction space/seasonality
        bs = c("cc", "cr"),
        k = c(10, 10)) +
     ti(time, dayofyear,                # interaction time/seasonality     
@@ -117,10 +117,10 @@ plot(SOCAT_gam_seasonal_raw_full, pages = 1, shade = TRUE)
 
 GOBM_gam_seasonal_raw_full <- gam(
   fco2 ~
-    s(rank, bs = "cr", k = 4) +        # spatial dependency
+    s(space_1D, bs = "cr", k = 4) +        # spatial dependency
     s(time, bs = "cr", k = 10) +       # time trend
     s(dayofyear, bs = "cc", k = 10) +  # seasonality
-    ti(dayofyear, rank,                # interaction space/seasonality
+    ti(dayofyear, space_1D,                # interaction space/seasonality
        bs = c("cc", "cr"),
        k = c(10, 10)) +
     ti(time, dayofyear,                # interaction time/seasonality     
@@ -156,7 +156,7 @@ SOCAT_mean_trend <- SOCAT_seasonal_df %>%
 ggplot() +
   geom_line(
     data = SOCAT_seasonal_df,
-    aes(x = time, y = fco2, group = rank),
+    aes(x = time, y = fco2, group = space_1D),
     colour = "grey70",
     alpha = 0.3
   ) +
