@@ -34,7 +34,7 @@ socat_paths <- socat_paths %>%
 
 ############################# PATH, VAR SELECTION | VISUALIZATION OF THE DATA
 PATH_ID = "Path 1"  #SELECT THE PATH TO ANALYZE
-MIN_NB_OBS <- 0    #SELECT THE PIXELS TO KEEP ON THIS PATH
+MIN_NB_OBS <- 10    #SELECT THE PIXELS TO KEEP ON THIS PATH
 
 #@@@ HISTOGRAM OF MEASURES
 
@@ -73,18 +73,16 @@ socat_paths %>%
   )
 
 #@@@ PATH SHAPES on every date
-y_var <- "fco2" #possible to choose temperature
-
 socat_paths %>%
   filter(path_id == PATH_ID) %>%
-  ggplot(aes(x = space_1D, y = .data[[y_var]], group = date, color = date)) +
+  ggplot(aes(x = space_1D, y = fco2, group = date, color = date)) +
   geom_line(linewidth = 0.8) +
   geom_point(size = 1.5) +
   scale_color_grey(start = 0, end = 0.95) +
   labs(
-    title = glue("Spatial distribution of {y_var} along {PATH_ID}"),
+    title = glue("Spatial distribution of fco2 along {PATH_ID}"),
     x = "Position along the path (pixel space_1D)",
-    y = y_var
+    y = "fCO2"
   ) +
   theme_minimal() +
   theme(legend.position = "none")
@@ -117,7 +115,7 @@ seasons <- data.frame(
 
 ggplot(plot_data, aes(
   x = date,
-  y = .data[[y_var]],
+  y = .data[[fco2]],
   group = space_1D,
   color = factor(space_1D)
 )) +
@@ -147,9 +145,9 @@ ggplot(plot_data, aes(
     date_labels = "%b %Y"
   ) +
   labs(
-    title = glue("SOCAT time series for {y_var} along {PATH_ID}"),
+    title = glue("SOCAT time series for fco2 along {PATH_ID}"),
     x = "Date",
-    y = y_var
+    y = "fCO2"
   ) +
   theme_minimal() +
   theme(
@@ -261,7 +259,7 @@ fco2_splines_1 <- eval.fd(time_span, SP_1)
 fco2_splines_2 <- eval.fd(time_span, SP_2)
 fco2_splines_3 <- eval.fd(time_span, SP_3)
 
-to_plot <- fco2_splines_3
+to_plot <- fco2_splines_1
 matplot(
   time_span,
   to_plot,
@@ -269,7 +267,6 @@ matplot(
   lty = 1,
   xlab = "Time",
   ylab = "CO2 flux",
-  ylim=c(200, 500)
 )
 
 par(mfrow=c(1,1))

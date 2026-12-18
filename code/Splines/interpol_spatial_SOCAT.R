@@ -35,12 +35,12 @@ plots_to_save <- list()
 #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
 #@@@@@@@@@@@@@@@@@@@@@@ DATA CONSTRUCTION & SELECTION @@@@@@@@@@@@@@@@@@@@@@@
 #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
-create_fco2_space_time_df <- function(path_id) {
+create_fco2_space_time_df <- function(path_id_ex) {
   
   df <- socat_paths %>%
-    #filter(as.Date(date) >= as.Date("2006-12-31")) %>%
-    #filter(as.Date(date) <= as.Date("2019-12-31")) %>%
-    filter(.data$path_id == .env$path_id) %>%
+    filter(as.Date(date) >= as.Date("2006-12-31")) %>%
+    filter(as.Date(date) <= as.Date("2019-12-31")) %>%
+    filter(path_id == path_id_ex) %>%
     mutate(
       date = as.Date(date),
       pixel = as.numeric(space_1D)

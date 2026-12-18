@@ -10,23 +10,32 @@ output:
     df_print: paged
     theme: flatly
     highlight: tango
+    latex_engine: xelatex
+    includes:
+      in_header: preamble.tex
 editor_options:
   chunk_output_type: console
   markdown:
     wrap: 72
 ---
 
-```{r Nice commands, echo=FALSE}
+```{r Nice_commands_and_TODOS, echo=FALSE}
 
 # cmd+opt+I to create new cell
-#
-#
+
+# SPLINES TODO
+# evaluation (more rigorous method)
+# depth measure stuff
+# final fpca
+
+# GAM TODO
+# 
 
 ```
 
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(
-  echo = TRUE, message = FALSE, warning = TRUE,
+  echo = TRUE, message = FALSE, warning = FALSE,
   fig.width = 7, fig.height = 4.5, fig.align = "center",
   cache = FALSE
 )
@@ -54,7 +63,8 @@ library(nlme)
 library(imputeTS)
 library(fda)
 library(plotly)
-library(kableExtra)
+
+Sys.setenv(LANGUAGE = "en")
 ```
 
 ```{r Data_Loading_and_Preprocessing, echo=FALSE}
@@ -64,6 +74,7 @@ gobm <- read.csv("datasets/gobm_clean.csv", header=TRUE)
 lon <- read.csv("datasets/lon_grid.csv", header=TRUE)
 lat <- read.csv("datasets/lat_grid.csv", header=TRUE)
 socat_paths <- read.csv("datasets/socat_roads.csv", header=TRUE)
+gobm_paths <- read.csv("datasets/gobm_roads.csv", header=TRUE)
 all_pixels <- expand.grid(
   lon = lon[[1]],
   lat = lat[[1]]
@@ -77,7 +88,7 @@ missing_pixels <- anti_join(
 ```
 
 ```{r Constant values}
-TIME_INTERVAL <-as.Date(c("2008-05-30", "2020-03-31"))
+TIME_INTERVAL <- as.Date(c("2008-05-30", "2020-03-31"))
 PATH_ID_EXAMPLE <- "Path 1"
 ```
 
@@ -91,9 +102,12 @@ in the North Atlantic for ocean based carbon removal.
 To support this decision, accurately estimating surface-ocean CO₂ levels
 (fCO₂) along potential routes is essential. We have the comprehensive
 theoretical data set (GOBM) obtained through physical and chemical
-models as well as an empirical data set (SOCAT) which has a lot of
-missing values. However, by plotting time series, it was evident that
-there was an important **bias** in the GOBM data set.
+models – with very few NA values – as well as an empirical data set
+(SOCAT) which has a lot of missing values. However, by plotting time
+series, it was evident that there was an important **bias** in the GOBM
+data set. Moreover, some inconsistencies that looked like model
+"explosions" where found by plotting the GOBM data (see the spatial
+plotting of paths).
 
 We thus would like to use the SOCAT data set, despite its sparsity, to
 estimate time-series and space behavior along a few selected paths and
@@ -113,7 +127,7 @@ models (GAM) will allow to build a multivariate model.
 
 # I - Pre-processing
 
-## 1) Data exploration
+## 1 - Data exploration
 
 We use a gridded version of the SOCAT data set which associates a value
 of fCO₂ to a given time and 1°×1° pixel. We focus on the North Atlantic
@@ -148,7 +162,7 @@ kable(summary_table,
       align = "ll")
 ```
 
-```{r, echo=FALSE}
+```{r Histogram, echo=FALSE}
 counts <- socat %>%
   group_by(lon, lat) %>%
   summarise(n_times = n(), .groups = "drop")
@@ -167,7 +181,7 @@ ggplot(counts, aes(x = n_times)) +
 Only a handful of pixels have a consistent number of observations i.e.
 interpretable time series.
 
-```{r, echo=FALSE}
+```{r Distributions of measurements, echo=FALSE}
 # Distribution of the number of measurements per month
 ggplot(socat, aes(x = time)) +
   geom_histogram(binwidth = 1, color = "black", fill = "steelblue") +
@@ -181,7 +195,7 @@ ggplot(socat, aes(x = time)) +
 
 The fCO₂ measurements were also not uniform time-wise.
 
-```{r, echo=FALSE}
+```{r Non-uniform_distribution, echo=FALSE}
 ggplot(counts, aes(x = lon, y = lat)) +
   geom_tile(aes(fill = n_times)) +
   geom_tile(
@@ -245,7 +259,7 @@ ggplot() +
   )
 ```
 
-## 2) Path selection
+## 2 - Path selection
 
 We select 4 paths in the North Atlantic that provide the most
 observation possible in order to have less scarcity. The study them
@@ -253,7 +267,7 @@ becomes 1 dimensional, the dimension being the path flatten (no geometry
 involved).
 
 ```{r, echo=FALSE}
-plot_zoom_path <- function(id) {
+plot_zoom_path <- function(id, chosen_ids = c()) {
   
   selected <- socat_paths %>%
     filter(path_id == id) %>%
@@ -262,6 +276,9 @@ plot_zoom_path <- function(id) {
   if (nrow(selected) == 0) {
     stop("No pixels found for this path.")
   }
+  
+  chosen <- selected %>%
+    filter(space_1D %in% chosen_ids)
   
   # Select the closest pixel to each 10% position
   path_labels <- selected %>%
@@ -280,21 +297,26 @@ plot_zoom_path <- function(id) {
   
   ggplot() +
     
-    # Continents / missing pixels
     geom_tile(
       data = missing_pixels,
       aes(x = lon, y = lat),
       fill = "grey80"
     ) +
     
-    # Pixels used for the selected path
+    # All path pixels
     geom_tile(
       data = selected,
       aes(x = lon, y = lat),
       fill = "lightblue"
     ) +
     
-    # Transect path
+    # Chosen pixels highlighted in green
+    geom_tile(
+      data = chosen,
+      aes(x = lon, y = lat),
+      fill = "green3"
+    ) +
+    
     geom_path(
       data = selected,
       aes(x = lon, y = lat, group = path_id),
@@ -302,7 +324,6 @@ plot_zoom_path <- function(id) {
       linewidth = 1
     ) +
     
-    # Selected nodes in the same colour as the path
     geom_point(
       data = selected,
       aes(x = lon, y = lat),
@@ -310,7 +331,6 @@ plot_zoom_path <- function(id) {
       size = 2
     ) +
     
-    # 10% milestones
     geom_point(
       data = path_labels,
       aes(x = lon, y = lat),
@@ -318,7 +338,6 @@ plot_zoom_path <- function(id) {
       size = 2
     ) +
     
-    # Proportion labels
     geom_text(
       data = path_labels,
       aes(x = lon, y = lat, label = label),
@@ -340,9 +359,7 @@ plot_zoom_path <- function(id) {
     ) +
     
     theme_bw() +
-    theme(
-      panel.grid = element_blank()
-    )
+    theme(panel.grid = element_blank())
 }
 
 plot_zoom_path(id = "Path 1")
@@ -450,9 +467,9 @@ ggplot(plot_data, aes(
     date_labels = "%b %Y"
   ) +
   labs(
-    title = glue("SOCAT time series for fCO₂ along {PATH_ID_EXAMPLE}"),
+    title = glue("SOCAT time series for fCO2 along {PATH_ID_EXAMPLE}"),
     x = "Date",
-    y = "fCO₂"
+    y = "fCO2"
   ) +
   theme_minimal() +
   theme(
@@ -461,127 +478,1334 @@ ggplot(plot_data, aes(
   )
 ```
 
-Informations about each path:
+## 3 - Preliminary analysis
 
-```{r pixel-statistics, echo=FALSE}
+First, we would like to compare our two datasets to discover their
+similarities and differences which could give us ideas for our non
+parametric analysis.
 
-# Calculate pixel statistics
-pixel_summary <- socat_paths %>%
-  group_by(path_id, space_1D) %>%
+We plot fCO₂ values for a given path both time wise and space wise as
+well as the mean curve.
+
+```{r Time series plotting, echo=FALSE}
+
+plot_data_socat <- socat_paths %>% 
+  filter(fco2 <= 1000 | is.na(fco2)) %>%
+  filter(as.Date(date) >= TIME_INTERVAL[1],
+         as.Date(date) <= TIME_INTERVAL[2],
+         path_id == PATH_ID_EXAMPLE) %>%
+  mutate(
+    date = as.Date(date),
+    dataset = "SOCAT"
+  )
+
+plot_data_gobm <- gobm_paths %>%
+  filter(fco2 <= 1000 | is.na(fco2)) %>%
+  filter(as.Date(date) >= TIME_INTERVAL[1],
+         as.Date(date) <= TIME_INTERVAL[2],
+         path_id == PATH_ID_EXAMPLE) %>%
+  mutate(
+    date = as.Date(date),
+    dataset = "GOBM"
+  )
+
+# Combine datasets
+plot_data <- bind_rows(plot_data_gobm,plot_data_socat)
+
+plot_data_mean_ts <- plot_data %>%
+  group_by(date, dataset) %>%
   summarise(
-    n_obs = sum(!is.na(fco2)),
+    mean_fco2 = mean(fco2, na.rm = TRUE),
     .groups = "drop"
-  ) %>%
-  group_by(path_id) %>%
-  mutate(
-    total_dates = n_distinct(socat_paths$date[socat_paths$path_id == first(path_id)]),
-    proportion = 100 * n_obs / total_dates
-  ) %>%
-  ungroup()
+  )
 
-# Reshape into a compact wide table
-pixel_wide <- pixel_summary %>%
-  mutate(
-    value = case_when(
-      proportion < 25 ~ cell_spec(
-        sprintf("%d (%.1f%%)", n_obs, proportion),
-        background = "#FADBD8"
-      ),
-      proportion > 75 ~ cell_spec(
-        sprintf("%d (%.1f%%)", n_obs, proportion),
-        background = "#D5F5E3"
-      ),
-      TRUE ~ sprintf("%d (%.1f%%)", n_obs, proportion)
-    )
-  ) %>%
-  select(path_id, space_1D, value) %>%
-  pivot_wider(
-    names_from = space_1D,
-    values_from = value,
-    names_prefix = "Pixel_"
-  ) %>%
-  arrange(path_id)
+plot_data_mean_space <- plot_data %>%
+  group_by(space_1D, dataset) %>%
+  summarise(
+    mean_fco2 = mean(fco2, na.rm = TRUE),
+    .groups = "drop"
+  )
 
-kable(
-  pixel_wide,
-  caption = "Pixel coverage per path",
-  align = "l",
-  escape = FALSE
+years <- seq(
+  lubridate::year(min(plot_data$date, na.rm = TRUE)),
+  lubridate::year(max(plot_data$date, na.rm = TRUE))
 )
-```
 
-```{r time-statistics, echo=FALSE}
+seasons <- data.frame(
+  xmin = as.Date(c(
+    paste0(years, "-04-01"),
+    paste0(years, "-10-01")
+  )),
+  xmax = as.Date(c(
+    paste0(years, "-10-01"),
+    paste0(years + 1, "-04-01")
+  )),
+  season = rep(c("Summer", "Winter"), each = length(years))
+)
 
-# Calculate statistics for each date
-time_summary <- socat_paths %>%
-  mutate(date = as.Date(date)) %>%
-  group_by(path_id, date) %>%
-  summarise(
-    n_obs = n_distinct(space_1D[!is.na(fco2)]),
-    .groups = "drop"
-  ) %>%
-  group_by(path_id) %>%
-  mutate(
-    total_pixels = n_distinct(
-      socat_paths$space_1D[socat_paths$path_id == first(path_id)]
+ggplot(plot_data, aes(
+  x = date,
+  y = fco2,
+  group = interaction(dataset, space_1D),
+  color = dataset
+)) +
+  geom_rect(
+    data = seasons,
+    aes(
+      xmin = xmin,
+      xmax = xmax,
+      ymin = 150,
+      ymax = 500,
+      fill = season
     ),
-    proportion = 100 * n_obs / total_pixels
-  ) %>%
-  ungroup()
+    inherit.aes = FALSE,
+    alpha = 0.2
+  ) +
 
-time_wide <- time_summary %>%
-  mutate(
-    value = case_when(
-      proportion < 25 ~ cell_spec(
-        sprintf("%d (%.1f%%)", n_obs, proportion),
-        background = "#FADBD8"
-      ),
-      proportion > 75 ~ cell_spec(
-        sprintf("%d (%.1f%%)", n_obs, proportion),
-        background = "#D5F5E3"
-      ),
-      TRUE ~ sprintf("%d (%.1f%%)", n_obs, proportion)
+  geom_point(size = 1, alpha = 0.25) +
+  
+  scale_fill_manual(
+    values = c(
+      "Summer" = "lightyellow",
+      "Winter" = "lightblue"
     )
-  ) %>%
-  select(path_id, date, value) %>%
-  pivot_wider(
-    names_from = date,
-    values_from = value,
-    names_prefix = "Date_",
-    values_fill = "0 (0.0%)"
-  ) %>%
-  arrange(path_id)
+  ) +
+  scale_color_manual(
+    values = c(
+      "SOCAT" = "darkred",
+      "GOBM" = "darkblue"
+    )
+  ) +
+  scale_x_date(
+    date_breaks = "12 months",
+    date_labels = "%b %Y"
+  ) +
+  labs(
+    title = glue("SOCAT vs GOBM time series for fCO2 along {PATH_ID_EXAMPLE}"),
+    x = "Date",
+    y = "fCO2",
+    color = "Dataset",
+    fill = "Season"
+  ) +
+  theme_minimal() +
+  theme(
+    legend.position = "right",
+    axis.text.x = element_text(angle = 45, hjust = 1)
+  )
 
-kable(
-  time_wide,
-  caption = "Pixel coverage per date and path",
-  align = "l",
-  escape = FALSE
-)
+ggplot(plot_data_mean_ts, aes(
+  x = date,
+  y = mean_fco2,
+  color = dataset,
+  group = dataset
+)) +
+  geom_rect(
+    data = seasons,
+    aes(
+      xmin = xmin,
+      xmax = xmax,
+      ymin = 150,
+      ymax = 500,
+      fill = season
+    ),
+    inherit.aes = FALSE,
+    alpha = 0.2
+  ) +
+  geom_line(linewidth = 1.2) +
+  scale_fill_manual(
+    values = c(
+      "Summer" = "lightyellow",
+      "Winter" = "lightblue"
+    )
+  ) +
+  coord_cartesian(ylim = c(150, 500)) +
+  scale_color_manual(
+    values = c(
+      "SOCAT" = "darkred",
+      "GOBM" = "darkblue"
+    )
+  ) +
+  scale_x_date(
+    date_breaks = "12 months",
+    date_labels = "%b %Y"
+  ) +
+  labs(
+    title = glue("Mean SOCAT vs GOBM fCO2 along {PATH_ID_EXAMPLE}"),
+    x = "Date",
+    y = "Mean fCO2",
+    color = "Dataset",
+    fill = "Season"
+  ) +
+  theme_minimal() +
+  theme(
+    legend.position = "right",
+    axis.text.x = element_text(angle = 45, hjust = 1)
+  )
 ```
 
-## 3) Preliminary analysis
+The time series puts to light several characteristics of both datasets :
 
-SOCAT versus GOBM
+- SOCAT presents way more variability
+- GOBM seems to present a bias in some paths (Path 1) and almost no bias
+  in others (2, 3 and 4)
+- a seasonal behavior can be spotted in both datasets
+- there seems to be a increasing underlying time trend in most of the
+  paths
 
-```{r}
-# seasonlity + bias comparison
+```{r Space wise plotting, echo=FALSE}
+ggplot(plot_data, aes(
+  x = space_1D,
+  y = fco2,
+  group = interaction(dataset, date),
+  color = dataset
+)) +
+  geom_point(size = 1, alpha = 0.25) +
+  
+  scale_color_manual(
+    values = c(
+      "SOCAT" = "darkred",
+      "GOBM" = "darkblue"
+    )
+  ) +
+  
+  labs(
+    title = glue("SOCAT vs GOBM spatial distribution of fCO2 along {PATH_ID_EXAMPLE}"),
+    x = "Space_1D",
+    y = "fCO2",
+    color = "Dataset"
+  ) +
+  
+  theme_minimal() +
+  
+  theme(
+    legend.position = "right"
+  )
+
+ggplot(plot_data, aes(
+  x = space_1D,
+  y = fco2,
+  group = interaction(dataset, date),
+  color = dataset
+)) +
+  geom_point(size = 1, alpha = 0.25) +
+  
+  scale_color_manual(
+    values = c(
+      "SOCAT" = "darkred",
+      "GOBM" = "darkblue"
+    )
+  ) +
+  
+  labs(
+    title = glue("SOCAT vs GOBM spatial distribution of fCO2 along {PATH_ID_EXAMPLE}"),
+    x = "Space_1D",
+    y = "fCO2",
+    color = "Dataset"
+  ) +
+  
+  theme_minimal() +
+  
+  theme(
+    legend.position = "right"
+  )
+
+plot_data_mean_space <- plot_data %>%
+  group_by(space_1D, dataset) %>%
+  summarise(
+    mean_fco2 = mean(fco2, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+ggplot(plot_data_mean_space, aes(
+  x = space_1D,
+  y = mean_fco2,
+  color = dataset,
+  group = dataset
+)) +
+  geom_line(linewidth = 1.2) +
+  geom_point(size = 1.5) + 
+  coord_cartesian(ylim = c(150, 500)) +
+  
+  scale_color_manual(
+    values = c(
+      "SOCAT" = "darkred",
+      "GOBM" = "darkblue"
+    )
+  ) +
+  
+  labs(
+    title = glue("Mean spatial fCO2 profile: SOCAT vs GOBM along {PATH_ID_EXAMPLE}"),
+    x = "Space (space_1D)",
+    y = "Mean fCO2",
+    color = "Dataset"
+  ) +
+  
+  theme_minimal() +
+  
+  theme(
+    legend.position = "right"
+  )
 ```
+
+The space wise representation puts to light some other characteristics
+of both datasets :
+
+- SOCAT, again, presents way more variability
+- GOBM seems to present "discontinuities" at several points in space ;
+  this may be due to concatenation of local estimations
 
 # II - Spline Analysis
 
-We remark a seasonal behaviour and a time trend (increasing) in the GOBM
-and we would like to estimate it in the SOCAT. However, scarcity of the
-data doesn't allow for nice spline estimation of time series. Since we
-want to estimate seasonality for every step of the path (every pixel) we
-would like to share information from well represented data to ill
-represented data. However, seasonality makes the time series analysis
-very noisy.
+## 1 - Starting point
 
-```{r}
-# noisy splines of SOCAT
+We remark a seasonal behaviour and an increasing time trend in the GOBM
+dataset and we would like to estimate it in the SOCAT dataset. However,
+scarcity of the data doesn't allow for nice spline estimation of time
+series as it is shown in the following study.
+
+```{r Data & constants, echo=FALSE}
+source("final code/GCV_spline_fitting.R")
+source("final code/FPCA_based_reconstruction.R")
+
+restricted_data <- socat_paths %>% 
+  filter(fco2 <= 1000 | is.na(fco2)) %>%
+  filter(as.Date(date) >= TIME_INTERVAL[1],
+         as.Date(date) <= TIME_INTERVAL[2])
+
+space_df <- create_space_time_df(restricted_data, PATH_ID_EXAMPLE)[,-1]
+ts_df <- t(space_df)
+
+space_1D <- as.numeric(dimnames(space_df)[[1]])
+space_1D_norm <- (space_1D - min(space_1D)) / (max(space_1D) - min(space_1D))
+
+time <- as.numeric(as.Date(dimnames(space_df)[[2]]))
+time_norm <- (time - min(time)) / (max(time) - min(time))
 ```
 
-```{r}
-# Space dependency of GOBM
+Time wise spline fitting of raw time series :
+
+```{r Fit on raw time data, echo=FALSE}
+params <- list(lambda=1e-10,nbasis=32)
+spline_fitting_results <- fit_splines(
+  time_norm, 
+  ts_df, 
+  params,
+  "Time (normalized)")
+spline_fitting_results$plot()
+
+params <- list(lambda=1e-5,nbasis=20)
+spline_fitting_results <- fit_splines(
+  time_norm, 
+  ts_df, 
+  params,
+  "Time (normalized)")
+spline_fitting_results$plot()
 ```
+
+We observe here that we have a huge scarcity problem :
+
+- if we fit a spline model with almost no penalization and a relatively
+  high number of basis, we discover seasonality for some curves while a
+  good number of them explodes ;
+
+- at the same time, if we try to increase penalization or diminish the
+  number of basis, the seasonality components disappear completely and
+  the fitting becomes really bad.
+
+```{r Fit on raw space data}
+params <- list(lambda=1e-8,nbasis=28)
+spline_fitting_results <- fit_splines(
+  space_1D_norm, 
+  space_df, 
+  params,
+  "Space (normalized)")
+spline_fitting_results$plot()
+
+params <- list(lambda=1e-2,nbasis=20)
+spline_fitting_results <- fit_splines(
+  space_1D_norm, 
+  space_df, 
+  params,
+  "Space (normalized)")
+spline_fitting_results$plot()
+```
+
+Also, scarcity is both time wise and space wise ; we thus reach the same
+conclusion with a spatial analysis.
+
+## 2 - Good or scarce series
+
+```{r GOBM data, echo=FALSE}
+
+restricted_gobm <- gobm_paths %>% 
+  filter(fco2 <= 1000 | is.na(fco2)) %>%
+  filter(as.Date(date) >= TIME_INTERVAL[1],
+         as.Date(date) <= TIME_INTERVAL[2])
+
+gobm_space_df <- create_space_time_df(restricted_data, PATH_ID_EXAMPLE)[,-1]
+gobm_ts_df <- t(space_df)
+```
+
+Since we want to estimate seasonality for every step of the path (every
+pixel) we would like to share information from well represented data to
+ill represented data. The structure of each time series and of each path
+is very similar as verified with the GOBM correlation functions. We can
+also spot seasonality in the correlation matrix time-wise where the
+correlation becomes negative at some points. In fact, the fCO2 paths are
+very similar at the same month throughout years.
+
+```{r Time & Space correlations of GOBM, echo=FALSE}
+gobm_cor_time <- cor(
+  gobm_space_df,
+  use = "pairwise.complete.obs"
+)
+
+gobm_cor_space <- cor(
+  gobm_ts_df,
+  use = "pairwise.complete.obs"
+)
+
+cor_time <- reshape2::melt(gobm_cor_time)
+cor_space <- reshape2::melt(gobm_cor_space)
+
+ggplot(cor_time, aes(x = Var1, y = Var2, fill = value)) +
+  geom_tile() +
+  scale_fill_gradient2(
+    low = "blue",
+    mid = "white",
+    high = "red",
+    midpoint = 0,
+    name = "Correlation"
+  ) +
+  coord_equal() +
+  labs(
+    title = "Spatial correlation matrix",
+    x = "Time past -> future",
+    y = "Time past -> future"
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text = element_blank(),
+    axis.ticks = element_blank()
+  )
+
+ggplot(cor_space, aes(x = Var1, y = Var2, fill = value)) +
+  geom_tile() +
+  scale_fill_gradient2(
+    low = "blue",
+    mid = "white",
+    high = "red",
+    midpoint = 0,
+    name = "Correlation"
+  ) +
+  coord_equal() +
+  labs(
+    title = "Spatial correlation matrix",
+    x = "Space",
+    y = "Space"
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text = element_blank(),
+    axis.ticks = element_blank()
+  )
+```
+
+It is thus a reasonable idea to produce curves for scarce data using
+both the available though scarce data and the information from well
+fitted curves.
+
+We use the FPCA method leveraging components of well constructed series
+described in Annex 1 :
+
+- Fit splines to well observed series
+- Apply FPCA and select K components
+- Estimate the scores of the scarce series solving a penalized
+  optimization problem using both scarce data and learned components
+- Reconstruct all splines
+- Evaluate the reconstruction
+
+Our primiary focus is the seasonal and underlying time trend of fCO₂.
+However, we prefer the smoother spatial trend compared to the noisy and
+oscillating time series. Thus in the next part, we will reconstruct
+scarce data with a spatial analysis and after validation, we will go
+back to the temporal analysis to extract trend and seasonality.
+
+```{r Restricted data, echo=FALSE}
+# Restricted space data
+MIN_NB_OBS_space <- 20
+MAX_NA_in_a_row_space <- 11
+y_space <- as.matrix(space_df) # Original observations
+n_obs_space <- colSums(!is.na(y_space)) # Number of observations per time
+max_NA <- apply(y_space, 2, max_na_run)
+
+# Identify good and sparse instants
+good_ids_space <- which(
+  n_obs_space >= MIN_NB_OBS_space &
+    max_NA <= MAX_NA_in_a_row_space
+)
+sparse_ids_space <- setdiff(seq_len(ncol(y_space)), good_ids_space)
+
+cat("Total instants:", ncol(y_space), "\n")
+cat("Good instants:", length(good_ids_space), "\n")
+cat("Sparse instants:", length(sparse_ids_space), "\n")
+
+# Restricted time data
+MIN_NB_OBS_ts <- 20
+MAX_NA_in_a_row_ts <- 11
+y_ts <- as.matrix(ts_df) # Original observations
+n_obs_ts <- colSums(!is.na(y_ts)) # Number of observations per time
+max_NA <- apply(y_ts, 2, max_na_run)
+
+# Identify good and sparse instants
+good_ids_ts <- which(
+  n_obs_ts >= MIN_NB_OBS_ts &
+    max_NA <= MAX_NA_in_a_row_ts
+)
+sparse_ids_ts <- setdiff(seq_len(ncol(y_ts)), good_ids_ts)
+
+cat("Total pixels:", ncol(y_ts), "\n")
+cat("Good pixels:", length(good_ids_ts), "\n")
+cat("Sparse pixels:", length(sparse_ids_ts), "\n")
+```
+
+```{r Path with good pixels, echo=FALSE}
+plot_zoom_path(id = PATH_ID_EXAMPLE, chosen_ids = good_ids_ts)
+```
+
+In green the "good" pixels that are kept for a time series evaluation.
+
+```{r Histogram with good ids, echo=FALSE}
+counts <- restricted_data %>%
+  filter(path_id == PATH_ID_EXAMPLE) %>%
+  group_by(date = as.Date(date)) %>%
+  summarise(n_times = n(), .groups = "drop")
+
+ggplot(counts, aes(x = date, y = n_times)) +
+  geom_rect(
+    data = seasons,
+    aes(
+      xmin = xmin,
+      xmax = xmax,
+      ymin = -1,
+      ymax = 40,
+      fill = season
+    ),
+    inherit.aes = FALSE,
+    alpha = 0.2
+  ) +
+  geom_col(fill = "grey50", width = 25) +
+  scale_x_date(
+    date_breaks = "6 month",
+    date_labels = "%b %Y"
+  ) +
+  geom_vline(
+    xintercept = as.numeric(as.Date(TIME_INTERVAL)),
+    color = "red",
+    linetype = "dashed",
+    linewidth = 0.8
+  ) +
+  geom_vline(
+    xintercept = as.numeric(as.Date(names(good_ids_space))),
+    color = "green",
+    linetype = "solid",
+    linewidth = 0.8
+  ) +
+  labs(
+    title = glue("Number of spatial observations per date along {PATH_ID_EXAMPLE}"),
+    x = NULL,
+    y = "Number of locations"
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1)
+  )
+```
+
+In green the "good" time points that are kept for a space evaluation.
+They will be used in the next part to fit splines and get components
+that will help reconstruct curves with scarce data.
+
+## 3 - FPCA-based reconstruction of spatial series
+
+```{r}
+NA_loc_img <- function() {
+  par(mfrow=c(1,1))
+  image(
+    is.na(y_space[, good_ids_space]),
+    col = c("blue", "white"),
+    axes = FALSE,
+    main = "NA locations (white)",
+    xlab = "Space_1D (normalized)",
+    ylab = glue("{length(good_ids_space)} instants")
+  )
+  axis(1, at = seq(0, 1, by = 0.05), labels = seq(0, 1, by = 0.05))
+  box()
+}
+
+NA_loc_img()
+```
+
+### a) Fitting
+
+#### GCV and spline fit on good series
+
+```{r GCV space fitting}
+
+good_space_df <- y_space[, good_ids_space]
+
+res_raw_space_splines <- GCV_spline_fitting(
+  space_1D_norm,
+  good_space_df,
+  nbasis_values = seq(10, 40, by = 10),
+  lambda_values = 10^seq(-7, -2, length.out = 2)
+)
+res_raw_space_splines$plot()
+space_best_params <- res_raw_space_splines$best
+
+cat("Best parameters: lambda=", res_raw_space_splines$best$lambda, " and nbasis=", res_raw_space_splines$best$nbasis, "\n")
+
+spline_fitting_results <- fit_splines(
+  space_1D_norm, 
+  good_space_df, 
+  space_best_params,
+  "Space (normalized)")
+spline_fitting_results$plot()
+```
+
+#### FPCA
+
+FPCA is applied and several components are shown. [TODO] Description
+
+```{r FPCA}
+
+SP_pen <- spline_fitting_results$SP_pen
+
+fpca_splines <- pca.fd(
+  fdobj = SP_pen$fd,
+  nharm = 8,
+  centerfns = TRUE
+)
+
+Cum_sum_fpca_img <- function() {
+  par(mfrow=c(1,1))
+  plot(cumsum(fpca_splines$values)/sum(fpca_splines$values),xlab='j',ylab='CPV',ylim=c(0.4,1))
+}
+Cum_sum_fpca_img()
+
+variance_explained <- fpca_splines$values /
+  sum(fpca_splines$values)
+
+cumulative_variance <- cumsum(variance_explained)
+
+Components_4_fpca_img <- function() {
+  par(mfrow=c(2,2))
+  plot(fpca_splines$harmonics[1,],col=2,ylab='FPC1')
+  plot(fpca_splines$harmonics[2,],col=2,ylab='FPC2')
+  plot(fpca_splines$harmonics[3,],col=2,ylab='FPC3')
+  plot(fpca_splines$harmonics[4,],col=2,ylab='FPC4')
+}
+Components_4_fpca_img()
+
+Components_fpca_img <- function(c1=1, c2=2) {
+  par(
+    mfrow = c(2, 1),
+    mar = c(2, 4, 2, 3),  # margins: bottom, left, top, right
+    oma = c(0, 0, 0, 0),
+    mgp = c(2, 0.6, 0),
+    xaxs = "i",
+    yaxs = "i"
+  )
+  media <- mean.fd(SP_pen$fd)
+  plot(media, lwd=2,ylab='fco2',xlab="", ylim=c(250,450), main=glue('PC{c1}'))
+  lines(media+fpca_splines$harmonics[c1,]*sqrt(fpca_splines$values[c1]), col=2)
+  lines(media-fpca_splines$harmonics[c1,]*sqrt(fpca_splines$values[c1]), col=3)
+  
+  plot(media,lwd=2,ylab='fco2',xlab="", ylim=c(250,450), main=glue('PC{c2}'))
+  lines(media+fpca_splines$harmonics[c2,]*sqrt(fpca_splines$values[c2]), col=2)
+  lines(media-fpca_splines$harmonics[c2,]*sqrt(fpca_splines$values[c2]), col=3)
+  
+}
+Components_fpca_img()
+```
+
+#### Reconstruction of sparse series
+
+[TODO] Describe the approach
+
+```{r}
+K <- which(cumulative_variance >= 0.95)[1]
+cat("Number of components kept: ", K, "\n")
+keep <- 1:K
+
+# Mean spline function and eigen functions
+mean_func <- as.vector(eval.fd(space_1D_norm, fpca_splines$meanfd))
+Eigen_functions <- eval.fd(
+  space_1D_norm,
+  fpca_splines$harmonics
+)[, keep, drop = FALSE]
+
+#eigen values
+rho <- fpca_splines$values[keep] 
+
+########## Lambda cross validation
+set.seed(123)
+
+lambda_grid <- 10^seq(-2, 3, length.out = 50)
+n_repeats <- 20
+validation_proportion <- 0.20
+
+res_tune_lambda <- tune_lambda_cv(
+    y_space,
+    sparse_ids_space,
+    mean_func,
+    Eigen_functions,
+    lambda_grid,
+    n_repeats,
+    validation_prop = validation_proportion
+)
+
+# Select optimal lambda
+mean_errors <- rowMeans(res_tune_lambda$gcv_errors)
+best_lambda <- lambda_grid[which.min(mean_errors)]
+cat("Best lambda for reconstruction: ", best_lambda, "\n")
+
+# Plot lambda selection
+FPCA_lambda_selection_img <- function() {
+  par(mfrow=c(1,1))
+  
+  plot(
+    lambda_grid,
+    mean_errors,
+    log = "x",
+    type = "b",
+    xlab = expression(lambda),
+    ylab = "Mean validation MSE",
+    main = "Selection of FPCA regularization parameter"
+  )
+  
+  abline(v = best_lambda, lty = 2, col = "red")
+}
+
+FPCA_lambda_selection_img()
+```
+
+### b) Evaluation
+
+#### Evaluation on the good series
+
+[TODO] Describe the evaluation process + ameliorate it by removing data
+not randomly but in a row
+
+```{r Evaluation_spline_fitting, echo=FALSE}
+mean_function <- as.vector(
+  eval.fd(space_1D_norm, fpca_splines$meanfd)
+)
+
+fitted_good_curves <- matrix(
+  NA,
+  nrow = length(space_1D_norm),
+  ncol = ncol(good_space_df)
+)
+held_out_reconstructed <- matrix(
+  NA,
+  nrow = length(space_1D_norm),
+  ncol = ncol(good_space_df)
+)
+good_scores <- fpca_splines$scores[, keep, drop = FALSE]
+fitted_good_curves <- sweep(
+  Eigen_functions %*% t(good_scores),
+  1, mean_function, "+"
+)
+
+errors <- vector("list", length(good_space_df))
+
+held_out_proportion <- 0.3
+for (i in seq_along(good_ids_space)) {
+  
+  id <- good_ids_space[i]
+  
+  set.seed(id)
+  
+  idx <- which(!is.na(y_space[, id]))
+  
+  n_out <- max(1, floor(held_out_proportion * length(idx))) 
+  held_out_idx <- sample(idx, n_out)
+  fit_idx <- setdiff(idx, held_out_idx)
+  
+  scores <- estimate_scores(y_space, id, fit_idx, best_lambda)
+  
+  predictions <- as.vector(
+    mean_func[held_out_idx] +
+      Eigen_functions[held_out_idx, , drop = FALSE] %*% scores
+  )
+  
+  errors[[i]] <- y_space[held_out_idx, id] - predictions
+  
+  held_out_reconstructed[, i] <- as.vector(
+    mean_function + Eigen_functions %*% scores
+  )
+}
+
+# Overall and curve-specific RMSE
+ho_RMSE <- sqrt(mean(unlist(errors)^2))
+
+RMSE_per_curve <- sapply(
+  errors,
+  function(e) sqrt(mean(e^2))
+)
+
+ho_RMSE
+summary(RMSE_per_curve)
+
+Evaluation_fitting_img <- function() {
+  par(mfrow=c(1,1))
+  matplot(
+    space_1D_norm,
+    fitted_good_curves,
+    type = "l",
+    lty = 1,
+    col = "steelblue",
+    lwd = 1.5,
+    xlab = "Normalized space_1D",
+    ylab = "fCO2",
+    main = "FPCA reconstruction - each curve is an instant",
+    ylim=c(150,500)
+  )
+  
+  matplot(
+    space_1D_norm,
+    held_out_reconstructed,
+    type = "l",
+    lty = 1,
+    col = "indianred",
+    lwd = 2,
+    add = TRUE
+  )
+  
+  legend(
+    "bottomright",
+    legend = c("Original spline fits",
+               glue("{held_out_proportion*100}% held-out reconstruction")),
+    col = c("steelblue", "indianred"),
+    lty = 1,
+    lwd = 2,
+    bty = "n"
+  )
+  
+}
+Evaluation_fitting_img()
+```
+
+#### Point-wise interval of confidence for reconstructed curves
+
+[TODO] *Use the fpca eigen values etc.*
+
+### c) Visualization
+
+[TODO] DESCRIBE
+
+```{r Visualization_reconstructed_splines, echo=FALSE}
+lambda_fpca <- best_lambda
+
+reconstructed_curves <- matrix(
+  NA,
+  nrow = length(space_1D_norm),
+  ncol = ncol(y_space)
+)
+
+all_scores <- matrix(
+  NA,
+  nrow = ncol(y_space),
+  ncol = K
+)
+
+# Reconstruct good curves using original FPCA scores
+good_scores <- fpca_splines$scores[, keep, drop = FALSE]
+all_scores[good_ids_space, ] <- good_scores
+
+reconstructed_curves[, good_ids_space] <- sweep(
+  Eigen_functions %*% t(good_scores),
+  1, mean_function, "+"
+)
+
+# Reconstruct sparse curves
+for (id in sparse_ids_space) {
+  
+  observed <- which(!is.na(y_space[, id]))
+  
+  scores <- estimate_scores(y_space, id, observed, lambda_fpca)
+  all_scores[id, ] <- scores
+  
+  reconstructed_curves[, id] <- as.vector(
+    mean_function + Eigen_functions %*% scores
+  )
+}
+
+Full_splines_reconstruction_img <- function() {
+  par(mfrow=c(1,1))
+  matplot(
+    space_1D_norm,
+    reconstructed_curves[, sparse_ids_space],
+    type = "l",
+    lty = 1,
+    col = "indianred",
+    lwd = 1.5,
+    xlab = "Normalized space_1D",
+    ylab = "fCO2",
+    main = "FPCA reconstruction - each curve is an instant",
+    ylim=c(150,500)
+  )
+  
+  matplot(
+    space_1D_norm,
+    reconstructed_curves[, good_ids_space],
+    type = "l",
+    lty = 1,
+    col = "steelblue",
+    lwd = 2,
+    add = TRUE
+  )
+  
+  legend(
+    "bottomright",
+    legend = c("Original spline fits",
+               "FPCA reconstruction of sparse curves"),
+    col = c("steelblue", "indianred"),
+    lty = 1,
+    lwd = 2,
+    bty = "n"
+  )
+}
+Full_splines_reconstruction_img()
+```
+
+### d) Depth measure and validation
+
+[TODO] Expand a little bit on depth measure and on the process
+
+```{r Depth_measures_outliergram, echo=FALSE}
+library(roahd)
+
+curves_fData <- fData(
+  grid = space_1D_norm,
+  values = t(reconstructed_curves)
+)
+
+Functional_boxplot_img <- function() {
+  fb_splines <- fbplot(
+    curves_fData,
+    main = "Functional boxplot"
+  )
+}
+Functional_boxplot_img()
+
+Outliergram_img <- function() {
+  outliergram_splines <- outliergram(
+    curves_fData,
+    main = list("Splines", "Splines outliergram")
+  )
+}
+Outliergram_img()
+```
+
+We can remove the outliers that have also very few observations and are
+very far from their neighboring instants : they have probably been
+wrongly reconstructed. If one of them is an original good instant, then
+we have to remove it and fit again without it because it probably
+induced bad behaviour to the the FPCA
+
+```{r Final_validation_outlier_removal}
+# TODO
+```
+
+[TODO] Outliers selection and final construction of the data
+
+## 4 - Back to the temporal analysis
+
+[TODO] Describe a little bit more on : Now that we have more data
+estimated with an assumption of time dependency...
+
+```{r back_to_temporal}
+
+matplot(
+  x=time_norm,
+  t(reconstructed_curves),
+  type = "l",
+  col = "steelblue",
+  lty = 1,
+  lwd = 1.5,
+  xlab = "Time (months)",
+  ylab = "fCO2",
+  main = "Time series of fco2",
+  ylim = c(150, 450)
+)
+
+matpoints(
+  x=time_norm,
+  ts_df,
+  type = "p",
+  col = "indianred",
+  pch = 16,
+  cex = 0.6
+)
+
+legend(
+  "bottomright",
+  legend = c("Space fitted curves", "Observed data"),
+  col = c("steelblue", "indianred"),
+  lty = c(1, NA),
+  pch = c(NA, 16),
+  lwd = 1.5
+)
+```
+
+#### Spline fitting on the time-series
+
+[TODO] Describe
+
+```{r Spline_fitting_ts}
+time_grid <- seq(0, 1, length.out = 200)
+basis <- create.bspline.basis(
+  rangeval = c(0, 1),
+  nbasis = 80,
+  norder = 4
+)
+
+lambda <- 1e-6
+fdPar_obj <- fdPar(fdobj = basis, Lfdobj = 2, lambda = lambda)
+SP_pen <- smooth.basis(time_norm, t(reconstructed_curves), fdPar_obj)
+fco2_splines_pen <- eval.fd(time_grid, SP_pen$fd, Lfd=0)
+
+
+matplot(
+  time_grid,
+  fco2_splines_pen,
+  type = "l",
+  col = "steelblue",
+  lty = 1,
+  lwd = 1.5,
+  xlab = "Time",
+  ylab = "fCO2",
+  xaxt = "n",
+  ylim = c(150, 450)
+)
+
+matpoints(
+  time_norm,
+  ts_df,
+  type = "p",
+  col = "indianred",
+  pch = 16,
+  cex = 0.6
+)
+
+legend(
+  "bottomright",
+  legend = c("Time spline fitted curves", "Observed data"),
+  col = c("steelblue", "indianred"),
+  lty = c(1, NA),
+  pch = c(NA, 16),
+  lwd = 1.5
+)
+
+grid()
+```
+
+#### Seasonality and trend extraction
+
+FPCA to extract seasonal component and time trend
+
+```{r Trend_and_seasonality_extraction}
+# TODO
+```
+
+#### 3D Final Map
+
+[TODO] Description
+
+```{r 3D_map}
+obs_grid <- expand.grid(
+  x = time_norm,
+  y = space_1D_norm
+)
+obs_grid$z <- as.vector(ts_df)
+obs_grid <- obs_grid[!is.na(obs_grid$z), ]# Remove missing observations
+
+# 3D surface + observed points
+p <- plot_ly() %>%
+  add_surface(
+    x = space_1D_norm,
+    y = time_norm,
+    z = fco2_splines_pen,
+    colorscale = "Blues",
+    name = "Spline reconstruction",
+    showscale = TRUE
+  ) %>%
+  add_markers(
+    data = obs_grid,
+    x = ~y,
+    y = ~x,
+    z = ~z,
+    marker = list(
+      color = "indianred",
+      size = 3,
+      opacity = 0.8
+    ),
+    name = "Observed fCO2"
+  ) %>%
+  layout(
+    title = "FPCA reconstruction and observed fCO2",
+    scene = list(
+      xaxis = list(title = "Normalized space"),
+      yaxis = list(title = "Normalized time"),
+      zaxis = list(title = "fCO2")
+    )
+  )
+
+htmlwidgets::saveWidget(p, "surface_plot.html")
+browseURL("surface_plot.html")
+```
+
+### 5 Paths sections & time period selection to maximize carbon extraction
+
+[TODO] Compare to GOBM ; Use also distance to coast and other stuff to
+finalize the answer.
+
+```{r Path_selection}
+# TODO : comparison of the 4 paths using .csv already computed data
+
+#matrix_path_1 <- read.csv("data_computed/SPACE_Path_1_minobs=50_interpol=linear_basis=39bsplines_lambda=5.18e-07_lambda_fpca=11.5.csv", header=TRUE)
+#matrix_path_2 <- read.csv("data_computed/SPACE_Path_2_minobs=50_interpol=linear_basis=15bsplines_lambda=2.68e-06_lambda_fpca=9.1.csv", header=TRUE)
+#matrix_path_3 <- read.csv("data_computed/SPACE_Path_3_minobs=50_interpol=linear_basis=15bsplines_lambda=3.73e-06_lambda_fpca=2.22.csv", header=TRUE)
+#matrix_path_4 <- read.csv("data_computed/SPACE_Path_4_minobs=30_interpol=linear_basis=14bsplines_lambda=1.93e-05_lambda_fpca=95.4.csv", header=TRUE)
+#matrix_paths <- list(
+#  "Path 1" = matrix_path_1,
+#  "Path 2" = matrix_path_2,
+#  "Path 3" = matrix_path_3,
+#  "Path 4" = matrix_path_4
+#)
+
+# TODO
+```
+
+### 6 - Coherence of the approach
+
+[TODO] Criticize the spline estimation and error propagation.
+
+# III - Multivariate analysis using GAMs
+
+DESCRIPTION
+
+## 1 - M1 : the simple model
+
+DESCRIPTION
+
+## 2 - M2 : include spatial dependency
+
+DESCRIPTION
+
+## 3 - M3 : hierarchical model
+
+DESCRIPTION
+
+## 4 - Trend comparison with splines
+
+DESCRIPTION
+
+# Conclusion
+
+Conclusion on the results obtained, validity, evaluation, etc.
+
+# Annex
+
+## A1 - FPCA-based reconstruction using BLUP scores
+
+*The following method is presented for spatial representations i.e. in
+the case where each curve corresponds to a spatial path at a given time
+t.*
+
+**1. Learning the functional structure**
+
+Let $n_i$ denote the number of available observations for curve $i$. We
+divide the curves into two groups $\mathcal I_{\mathrm{good}}$ and
+$\mathcal I_{\mathrm{sparse}}$.
+
+Both sets are chosen according to the temporal domain and the desired
+reliability of the initial curve estimates. Well-observed curves are
+used to learn the common functional structure, whereas sparse curves are
+retained for subsequent reconstruction. The temporal distribution of
+observations should also be considered, since observations concentrated
+in a short interval may provide limited information about the entire
+trajectory.
+
+**2. Functional principal component analysis**
+
+A square-integrable random curve can be represented through its
+Karhunen-Loève expansion :
+
+$$
+X_i(t)=\mu(t)+\sum_{k=1}^{\infty}\xi_{ik}\psi_k(t).
+$$
+
+where $\mu(t)$ is the population mean function, $\psi_k(t)$ are
+orthonormal eigenfunctions of the covariance operator, and $\xi_{ik}$
+are the corresponding functional principal component (FPC) scores. The
+eigenfunctions describe the main directions of temporal variability,
+while the scores quantify how strongly each curve expresses these
+patterns.
+
+In practice, the expansion is truncated to $K$ components:
+
+$$
+X_i(t)\approx\mu(t)+\sum_{k=1}^{K}\xi_{ik}\psi_k(t).
+$$
+
+The eigenvalues $\rho_k$, ordered from largest to smallest, represent
+the variance explained by each component. The number of components $K$
+can be selected using the cumulative proportion of variance explained:
+
+$$
+\operatorname{CPVE}(K)=
+\frac{\sum_{k=1}^{K}\rho_k}
+{\sum_{k\geq 1}\rho_k}.
+$$
+
+**3. Learning the common structure from well-observed curves**
+
+Using the smoothed curves in $\mathcal I_{\mathrm{good}}$, we estimate
+the mean and covariance functions:
+
+$$
+\widehat{\mu}(t)=
+\frac{1}{N_g}\sum_{i\in\mathcal I_{\mathrm{good}}}
+\widehat X_i(t),
+$$
+
+$$
+\widehat G(s,t)=
+\frac{1}{N_g-1}
+\sum_{i\in\mathcal I_{\mathrm{good}}}
+[\widehat X_i(s)-\widehat\mu(s)]
+[\widehat X_i(t)-\widehat\mu(t)],
+$$
+
+where $N_g=|\mathcal I_{\mathrm{good}}|$. The estimated covariance
+operator provides the eigenfunctions $\widehat\psi_k(t)$ and eigenvalues
+$\widehat\rho_k$.
+
+These estimates define the common temporal structure used to reconstruct
+curves in $\mathcal I_{\mathrm{sparse}}$.
+
+**4. Reconstruction of sparsely observed curves**
+
+For a sparse curve $i$, suppose that observations $Y_{ij}$ are available
+at times $t_{ij}$, for $j=1,\ldots,n_i$. Under the truncated FPCA model,
+
+$$
+Y_{ij}=
+\widehat\mu(t_{ij})+
+\sum_{k=1}^{K}\xi_{ik}\widehat\psi_k(t_{ij})
++\varepsilon_{ij}.
+$$
+
+The mean and eigenfunctions are treated as known, and reconstruction
+therefore reduces to estimating the unknown score vector
+
+$$
+\boldsymbol{\xi}_i=
+(\xi_{i1},\ldots,\xi_{iK})^\top.
+$$
+
+Define the design matrix and centered observation vector as
+
+$$
+(B_i)_{jk}=\widehat\psi_k(t_{ij}),
+\qquad
+\boldsymbol z_i=
+\left(Y_{ij}-\widehat\mu(t_{ij})\right)_{j=1}^{n_i}.
+$$
+
+The observation model becomes
+
+$$
+\boldsymbol z_i=B_i\boldsymbol\xi_i+\boldsymbol\varepsilon_i.
+$$
+
+Ordinary least squares can estimate the scores when enough observations
+are available and $B_i$ has full column rank. However, this approach may
+be unstable for sparse or unevenly distributed observations,
+particularly when $n_i<K$.
+
+To obtain more stable estimates, we exploit the FPCA prior structure:
+
+$$
+\boldsymbol\xi_i\sim N(\boldsymbol 0,\Lambda_K),
+\qquad
+\Lambda_K=\operatorname{diag}(\widehat\rho_1,\ldots,\widehat\rho_K).
+$$
+
+Assuming independent Gaussian measurement errors with variance
+$\sigma^2$, the best linear prediction (BLUP), equivalently the
+posterior mean, is
+
+$$
+\boxed{
+\widehat{\boldsymbol\xi}_i=
+\Lambda_K B_i^\top
+(B_i\Lambda_K B_i^\top+\sigma^2 I)^{-1}
+\boldsymbol z_i.
+}
+$$
+
+Equivalently, the scores solve the penalized least-squares problem
+
+$$
+\widehat{\boldsymbol\xi}_i=
+\arg\min_{\boldsymbol\xi}
+\left\{
+\frac{1}{\sigma^2}
+\|\boldsymbol z_i-B_i\boldsymbol\xi\|^2
++
+\boldsymbol\xi^\top\Lambda_K^{-1}\boldsymbol\xi
+\right\},
+$$
+
+with solution
+
+$$
+\widehat{\boldsymbol\xi}_i=
+(B_i^\top B_i+\sigma^2\Lambda_K^{-1})^{-1}
+B_i^\top\boldsymbol z_i.
+$$
+
+The penalty regularizes poorly estimated scores towards zero, with
+stronger shrinkage for components associated with smaller eigenvalues.
+This makes reconstruction possible even when the number of observations
+is small relative to $K$.
+
+A practical implementation may instead use a normalized ridge estimator,
+
+$$
+\widehat{\boldsymbol\xi}_i=
+\left(
+\frac{B_i^\top B_i}{n_i}
++\lambda_{\mathrm{FPCA}}\Lambda_K^{-1}
+\right)^{-1}
+\frac{B_i^\top\boldsymbol z_i}{n_i}.
+$$
+
+This is a regularized score estimator; it coincides with the Gaussian
+BLUP only when the penalty scaling is calibrated consistently with the
+assumed residual variance and normalization.
+
+Once the scores have been estimated, the reconstructed curve is
+
+$$
+\boxed{
+\widehat X_i(t)=
+\widehat\mu(t)+
+\sum_{k=1}^{K}
+\widehat\xi_{ik}\widehat\psi_k(t).
+}
+$$
