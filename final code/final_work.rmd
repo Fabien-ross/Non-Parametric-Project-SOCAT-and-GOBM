@@ -40,8 +40,8 @@ knitr::opts_chunk$set(
   cache = FALSE
 )
 
-knitr::opts_knit$set(root.dir = normalizePath("C:/Users/ROSSET/Documents/Docs/Polimi/Stats/Project"))
-#knitr::opts_knit$set(root.dir = normalizePath("~/Documents/Politecnico di Milano/NS/Non-Parametric-Project-SOCAT-and-GOBM"))
+#knitr::opts_knit$set(root.dir = normalizePath("C:/Users/ROSSET/Documents/Docs/Polimi/Stats/Project"))
+knitr::opts_knit$set(root.dir = normalizePath("~/Documents/Politecnico di Milano/NS/Non-Parametric-Project-SOCAT-and-GOBM"))
 
 ```
 
@@ -1054,7 +1054,7 @@ NA_loc_img()
 
 good_space_df <- y_space[, good_ids_space]
 
-res_raw_space_splines <- GCV_spline_fitting(
+  res_raw_space_splines <- GCV_spline_fitting(
   space_1D_norm,
   good_space_df,
   nbasis_values = seq(10, 40, by = 10),

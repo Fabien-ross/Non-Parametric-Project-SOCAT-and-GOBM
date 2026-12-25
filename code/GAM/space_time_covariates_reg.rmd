@@ -12,8 +12,8 @@ editor_options:
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(echo = TRUE)
 
-knitr::opts_knit$set(root.dir = normalizePath("C:/Users/ROSSET/Documents/Docs/Polimi/Stats/Project"))
-#knitr::opts_knit$set(root.dir = normalizePath("~/Documents/Politecnico di Milano/NS/Non-Parametric-Project-SOCAT-and-GOBM"))
+#knitr::opts_knit$set(root.dir = normalizePath("C:/Users/ROSSET/Documents/Docs/Polimi/Stats/Project"))
+knitr::opts_knit$set(root.dir = normalizePath("~/Documents/Politecnico di Milano/NS/Non-Parametric-Project-SOCAT-and-GOBM"))
 
 ```
 
@@ -39,11 +39,7 @@ library(nlme)
 ## Data
 
 ```{r Data Loading and Preprocessing, echo=FALSE}
-<<<<<<< Updated upstream:code/GAM/space_time_covariates_reg.rmd
-socat <- read.csv("datasets/socat_clean.csv", header=TRUE)
-=======
 #socat <- read.csv("datasets/socat.csv", header=TRUE)
->>>>>>> Stashed changes:code/space_time_covariates_reg.rmd
 socat_paths <- read.csv("datasets/socat_roads.csv", header=TRUE)
 lon <- read.csv("datasets/lon_grid.csv", header=TRUE)
 lat <- read.csv("datasets/lat_grid.csv", header=TRUE)
@@ -71,7 +67,7 @@ d <- socat_paths %>%
     is.finite(temp),
     is.finite(time)
   ) %>%
-  dplyr::select(fco2, salinity, temp, time, dayofyear,date, lon, lat,rank,t,t_f,nobs,season,m) %>%
+  dplyr::select(fco2, salinity, temp, time, dayofyear,date, lon, lat,space_1D,t,t_f,nobs,season,m) %>%
   na.omit()
 d2 <- socat_paths %>%
   filter(as.Date(date) >= as.Date("2006-12-31"),
@@ -95,7 +91,7 @@ d2 <- socat_paths %>%
     is.finite(temp),
     is.finite(time)
   ) %>%
-  dplyr::select(fco2, salinity, temp, time, dayofyear,date, lon, lat,rank,t,t_f,nobs,season,path_id,path_id_f) %>%
+  dplyr::select(fco2, salinity, temp, time, dayofyear,date, lon, lat,space_1D,t,t_f,nobs,season,path_id,path_id_f) %>%
   na.omit()
 ```
 
@@ -120,8 +116,8 @@ plot_temp <- ggplot(d) +
 plot_time <- ggplot(d) +
   geom_point(aes(x = time, y = fco2), color = "darkblue", size = 0.5)+ my_theme
 
-plot_rank <- ggplot(d) +
-  geom_point(aes(x = rank, y = fco2), color = "darkblue", size = 0.5)+ my_theme
+plot_space_1D <- ggplot(d) +
+  geom_point(aes(x = space_1D, y = fco2), color = "darkblue", size = 0.5)+ my_theme
 
 plot_nobs <- ggplot(d) +
   geom_point(aes(x = nobs, y = fco2), color = "darkblue", size = 0.5)+ my_theme
@@ -131,7 +127,7 @@ plot_yday <- ggplot(d) +
 
 grid.arrange(
   plot_salinity , plot_temp, plot_time,
-  plot_rank, plot_nobs, plot_yday,
+  plot_space_1D, plot_nobs, plot_yday,
   ncol = 3, nrow = 2
 )
 ```
@@ -148,8 +144,8 @@ plot_temp <- ggplot(d2) +
 plot_time <- ggplot(d2) +
   geom_point(aes(x = time, y = fco2), color = "darkblue", size = 0.5)
 
-plot_rank <- ggplot(d2) +
-  geom_point(aes(x = rank, y = fco2), color = "darkblue", size = 0.5)
+plot_space_1D <- ggplot(d2) +
+  geom_point(aes(x = space_1D, y = fco2), color = "darkblue", size = 0.5)
 
 plot_nobs <- ggplot(d2) +
   geom_point(aes(x = nobs, y = fco2), color = "darkblue", size = 0.5)
@@ -159,24 +155,20 @@ plot_yday <- ggplot(d2) +
 
 grid.arrange(
   plot_salinity, plot_temp, plot_time,
-  plot_rank, plot_nobs, plot_yday,
+  plot_space_1D, plot_nobs, plot_yday,
   ncol = 3, nrow = 2
 )
 ```
 
-<<<<<<< Updated upstream:code/GAM/space_time_covariates_reg.rmd
 Quick visual check if in winter and summer the nobs are distributed
 similarly
-=======
-Quick visual check if in winter and summer the nobs are distributed similarly
->>>>>>> Stashed changes:code/space_time_covariates_reg.rmd
 
 ```{r}
-p_top <- ggplot(d, aes(x = rank, y = fco2, color = season)) +
+p_top <- ggplot(d, aes(x = space_1D, y = fco2, color = season)) +
   geom_point(size = 1) +
   scale_color_manual(values = c("Winter" = "darkblue", "Summer" = "red"))+my_theme
 
-p_bottom <- ggplot(d, aes(x = rank, fill = season)) +
+p_bottom <- ggplot(d, aes(x = space_1D, fill = season)) +
   geom_density(alpha = 0.4) +
   scale_fill_manual(values = c("Winter" = "darkblue", "Summer" = "red"))+my_theme
 
@@ -205,7 +197,7 @@ and call them M1, M2, M3.
 
 ## M1 simple GAM - DESCRIPTION
 
-$$ \text{fco2}=f_1(\text{day of year})+f_2(\text{time})+f_3(\text{sal})+f_4(\text{temp})+f_5(\text{rank})+\varepsilon $$
+$$ \text{fco2}=f_1(\text{day of year})+f_2(\text{time})+f_3(\text{sal})+f_4(\text{temp})+f_5(\text{space_1D})+\varepsilon $$
 
 ## M2 spatial structure GAM - DESCRIPTION
 
@@ -220,7 +212,7 @@ gam_simple <- gam(
     s(time, bs = "cr", k = 10) +     # time cubic regression spline 
     s(salinity, bs = "cr", k = 10) +     # time cubic regression spline 
     s(temp, bs = "cr", k = 10) +     # time cubic regression spline 
-    s(rank, bs = "cr", k = 4),      # spatial cubic regression spline 
+    s(space_1D, bs = "cr", k = 4),      # spatial cubic regression spline 
   data = d,
   method = "REML",
   knots = list(dayofyear = c(0.5, 366.5))
@@ -241,7 +233,7 @@ gam_simple_ML <- gam(
     s(time, bs = "cr", k = 10) +     # time cubic regression spline 
     s(salinity, bs = "cr", k = 10) +     # time cubic regression spline 
     s(temp, bs = "cr", k = 10) +     # time cubic regression spline 
-    s(rank, bs = "cr", k = 4),      # spatial cubic regression spline 
+    s(space_1D, bs = "cr", k = 4),      # spatial cubic regression spline 
   data = d,
   method = "REML",
   knots = list(dayofyear = c(0.5, 366.5))
@@ -252,7 +244,7 @@ gam_simple_linear_sal  <- gam(
     s(dayofyear, bs = "cc", k = 10)+ # seasonality ("cc" means "cyclic cubic splines")
     s(time, bs = "cr", k = 10) +     # time cubic regression spline 
     s(temp, bs = "cr", k = 10) +     # time cubic regression spline 
-    s(rank, bs = "cr", k = 4),      # spatial cubic regression spline 
+    s(space_1D, bs = "cr", k = 4),      # spatial cubic regression spline 
   
   data = d,
   method = "ML",
@@ -264,7 +256,7 @@ gam_simple_linear_temp  <- gam(
     s(dayofyear, bs = "cc", k = 10)+ # seasonality ("cc" means "cyclic cubic splines")
     s(time, bs = "cr", k = 10) +     # time cubic regression spline 
     s(salinity, bs = "cr", k = 10) +     # time cubic regression spline 
-    s(rank, bs = "cr", k = 4),      # spatial cubic regression spline 
+    s(space_1D, bs = "cr", k = 4),      # spatial cubic regression spline 
   
   data = d,
   method = "ML",
@@ -274,7 +266,7 @@ gam_simple_linear_temp_sal  <- gam(
   fco2 ~ temp+salinity+
     s(dayofyear, bs = "cc", k = 10)+ # seasonality ("cc" means "cyclic cubic splines")
     s(time, bs = "cr", k = 10) +     # time cubic regression spline 
-    s(rank, bs = "cr", k = 4),      # spatial cubic regression spline 
+    s(space_1D, bs = "cr", k = 4),      # spatial cubic regression spline 
   
   data = d,
   method = "ML",
@@ -305,14 +297,14 @@ Instead of doing a simultaneous hypothesis test for the linearity of
 both temp and salinity we omit it as it seems unecessary. After this
 analysis we remain with a semiparametric model where salinity and
 temperature follow a linear effect and the rest a nonlinear.
-$$ \text{fco2}=f_1(\text{day of year})+f_2(\text{time})+f_3(\text{rank})+\beta_{\text{sal}} z_{\text{sal}}+\beta_{\text{temp}} z_{\text{temp}}+\varepsilon $$
+$$ \text{fco2}=f_1(\text{day of year})+f_2(\text{time})+f_3(\text{space_1D})+\beta_{\text{sal}} z_{\text{sal}}+\beta_{\text{temp}} z_{\text{temp}}+\varepsilon $$
 
 ```{r}
 m1_v1  <- gam(
   fco2 ~ temp+salinity+
     s(dayofyear, bs = "cc", k = 10)+ # seasonality ("cc" means "cyclic cubic splines")
     s(time, bs = "cr", k = 10) +     # time cubic regression spline 
-    s(rank, bs = "cr", k = 4),      # spatial cubic regression spline 
+    s(space_1D, bs = "cr", k = 4),      # spatial cubic regression spline 
   
   data = d,
   method = "REML",
@@ -325,40 +317,81 @@ draw(m1_v1, residuals = TRUE, rug = FALSE)
 ```{r}
 plot_df1 <- d
 plot_df1$resid <- residuals(m1_v1)
-rank_res <- ggplot(plot_df1, aes(rank, residuals(m1_v1))) +
+space_1D_res <- ggplot(plot_df1, aes(space_1D, resid)) +
   geom_point(alpha = 0.4)+
   geom_smooth()
-time_res <- ggplot(plot_df1, aes(time, residuals(m1_v1))) +
+time_res <- ggplot(plot_df1, aes(time, resid)) +
   geom_point(alpha = 0.4)+geom_smooth()
   
-grid.arrange(time_res,rank_res, ncol = 2,nrow = 1)
+grid.arrange(time_res,space_1D_res, ncol = 2,nrow = 1)
 ```
 
 ```{r}
 test <- d
 test$res <- resid(m1_v1)
 
-# --- A) across ranks (positions), within the same month ---
+# --- A) across space_1Ds (positions), within the same month ---
 sp <- test %>%
   inner_join(test, by = "t", suffix = c("1","2"), relationship = "many-to-many") %>%
-  filter(rank1 < rank2) %>%
-  mutate(h = rank2 - rank1) %>%
+  filter(space_1D1 < space_1D2) %>%
+  mutate(h = space_1D2 - space_1D1) %>%
   group_by(h) %>% summarise(gamma = 0.5*mean((res1 - res2)^2), n = n())
 
 # --- B) across time, within the same cell ---
 tp <- test %>%
-  inner_join(test, by = "rank", suffix = c("1","2"), relationship = "many-to-many") %>%
+  inner_join(test, by = "space_1D", suffix = c("1","2"), relationship = "many-to-many") %>%
   filter(t1 < t2) %>%
   mutate(h = t2 - t1) %>%
   group_by(h) %>% summarise(gamma = 0.5*mean((res1 - res2)^2), n = n())
 
+# --- C) Variance constant across space_1Ds?
+
+vp <- test %>%
+  group_by(space_1D) %>%
+  summarise(n = n(), sd_within_space_1D = sd(res, na.rm = TRUE))%>%
+    filter(n >= 2)
+mean(vp$sd_within_space_1D)
+
+
 ggplot(sp, aes(h, gamma)) + geom_point(aes(size = n)) + geom_hline(yintercept = var(test$res), lty = 2) +
-  labs(x = "rank distance (cells)", y = expression(hat(gamma)))+my_theme
+  labs(x = "space_1D distance (cells)", y = expression(hat(gamma)))+geom_vline(xintercept = 10, color = "red")+
+  my_theme
+
 ggplot(tp, aes(h, gamma)) + geom_point(aes(size = n)) + geom_hline(yintercept = var(test$res), lty = 2) +
   labs(x = "time lag (months)", y = expression(hat(gamma)))
+
 ```
 
-<<<<<<< Updated upstream:code/GAM/space_time_covariates_reg.rmd
+Fitting an empirical semivariogram\
+Exponential Model $$ \gamma=\sigma^2(1-e^{-h/a}) \quad h>0 $$
+
+```{r}
+sill <- 352.0
+range_param <- 10
+
+gamma_exp <- function(h, nugget, psill, range_param) {
+  nugget + psill * (1 - exp(-h / range_param))
+}
+
+C0 <- mean(vp$sd_within_space_1D)
+gam_exp <- gamma_exp(sp_variogram$h,nugget=0,psill=sill,range_param)
+
+
+sp_variogram <- sp %>% mutate(gam_exp)
+names(sp_variogram)     # should now list all four
+
+ggplot(sp, aes(h, gamma)) + geom_point(aes(size = n)) + geom_hline(yintercept = var(test$res), lty = 2) +
+  labs(x = "space_1D distance (cells)", y = expression(hat(gamma)))+geom_vline(xintercept = 10, color = "red")+
+  geom_line(data = sp_variogram, aes(h, gam_exp), linewidth = 1) +
+  scale_colour_brewer(palette = "Dark2", name = "Model") +
+  coord_cartesian(xlim = c(0, 100)) +
+  labs(x = "Distance (cells)", y = expression(hat(gamma)(h))) +
+  my_theme +
+  theme(legend.position = "right")
+  my_theme
+
+```
+
 We can see here that there is a solid spatial correlation at short
 range, while the temporal correlation is weak this might be due to too
 big time lags or scarce data. This lead us to not further model the
@@ -372,16 +405,26 @@ fco2 and cold water tends to store it. So a potential mixed effect could
 be that e.g. suppose in winter we have unusualy high temperatures for a
 short while but this would lead to fco2 emition but maybe this effect is
 less in winter since it might get quite cold again and there is a
-certain inertia. - month x rank: Bloom timing and strength change along
-the road (later and stronger toward the north), and the seasonal
+certain inertia. - month x space_1D: Bloom timing and strength change
+along the road (later and stronger toward the north), and the seasonal
 amplitude shifts between thermally and biologically dominated regions.
-=======
-We can see here that there is a solid spatial correlation at short range, while the temporal correlation is weak this might be due to too big time lags or scarce data. This lead us to not further model the temporal autocorrelation and focus on the spatial one!
+
+We can see here that there is a solid spatial correlation at short
+range, while the temporal correlation is weak this might be due to too
+big time lags or scarce data. This lead us to not further model the
+temporal autocorrelation and focus on the spatial one!
 
 ## What would an interaction change?
 
-We approach this question with physics informed interactions: **Hypotheses:** - temp x month: We know that warm water tends to emit fco2 and cold water tends to store it. So a potential mixed effect could be that e.g. suppose in winter we have unusualy high temperatures for a short while but this would lead to fco2 emition but maybe this effect is less in winter since it might get quite cold again and there is a certain inertia. - month x rank: Bloom timing and strength change along the road (later and stronger toward the north), and the seasonal amplitude shifts between thermally and biologically dominated regions.
->>>>>>> Stashed changes:code/space_time_covariates_reg.rmd
+We approach this question with physics informed interactions:
+**Hypotheses:** - temp x month: We know that warm water tends to emit
+fco2 and cold water tends to store it. So a potential mixed effect could
+be that e.g. suppose in winter we have unusualy high temperatures for a
+short while but this would lead to fco2 emition but maybe this effect is
+less in winter since it might get quite cold again and there is a
+certain inertia. - month x space_1D: Bloom timing and strength change
+along the road (later and stronger toward the north), and the seasonal
+amplitude shifts between thermally and biologically dominated regions.
 
 TODOOOOOO
 
@@ -415,41 +458,76 @@ plot_ly(
 
 # M2 - CODE
 
-<<<<<<< Updated upstream:code/GAM/space_time_covariates_reg.rmd
 We now define a more intricate model, we implement the spatial
-correlation. Since the ranks are not unique we have issues fitting it
-directly via corExp()...
-=======
-We now define a more intricate model, we implement the spatial correlation. Since the ranks are not unique we have issues fitting it directly via corExp()...
->>>>>>> Stashed changes:code/space_time_covariates_reg.rmd
+correlation.
+$$ \underline{fCO_2(\mathbb{X})}= \underline{GAM(\mathbb{X})}+\underline{\epsilon}, \quad \underline{\epsilon} \tilde        \quad \mathscr{N}(\underline{\mu},\Sigma)  $$
+RBF kerne $$ C(x,y)= exp{(- \frac{||x-y||^2}{l^2})} $$
+$$ \Sigma_{i,j} = C(\epsilon_i,r_j)$$
 
 ```{r}
-m2 <- gam(
+
+```
+
+```{r}
+# must be 0: at most one observation per position and month
+sum(duplicated(d[, c("t_f", "space_1D")]))
+
+d <- d %>%
+  group_by(t_f) %>%
+  filter(n() > 1) %>%
+  ungroup()
+
+
+
+m2 <- gamm(
   fco2 ~ temp + salinity +
     s(dayofyear, bs = "cc", k = 10) +
     s(time, bs = "cr", k = 10) +
-    s(rank, bs = "cr", k = 4),
+    s(space_1D, bs = "cr", k = 4),
   data = d,
   method = "REML",
   knots = list(dayofyear = c(0.5, 366.5)),
-  #correlation = corExp(value = 3.96, fixed = TRUE)
+  correlation = corExp(
+    value = 10,
+    form = ~ space_1D | t_f,
+    fixed = TRUE,
+    nugget = TRUE)
 )
 
-summary(m2)
-draw(m2, residuals = TRUE, rug = TRUE)
+summary(m2$gam)   # smooths and linear effects
+summary(m2$lme)   # estimated correlation parameters
+
 
 plot_df <- d
 plot_df$resid <- residuals(m2)
 
 
-rank_res <- ggplot(plot_df, aes(rank, residuals(m2))) +
+space_1D_res <- ggplot(plot_df, aes(space_1D, residuals(m2))) +
   geom_point(alpha = 0.4)+
   geom_smooth()
 time_res <- ggplot(plot_df, aes(time, residuals(m2))) +
   geom_point(alpha = 0.4)+
   geom_smooth()
-grid.arrange(time_res,rank_res, ncol = 2,nrow = 1)
 
+```
+
+```{r}
+plot_M2 <- d
+plot_M2$resid <- residuals(m2$lme, type = "normalized")
+
+space_1D_res_M2 <- ggplot(plot_M2, aes(x = space_1D, y = resid)) +
+  geom_point(alpha = 0.4) +
+  geom_smooth()
+
+time_res_M2 <- ggplot(plot_M2, aes(x = time, y = resid)) +
+  geom_point(alpha = 0.4) +
+  geom_smooth()
+
+grid.arrange(time_res_M2, space_1D_res_M2, ncol = 2)
+```
+
+```{r}
+plot(m2$lme, resid(., type = "normalized") ~ fitted(.))
 ```
 
 # M3 - CODE
@@ -462,7 +540,7 @@ m3 <- gam(
     s(dayofyear, bs = "cc", k = 10)+ # seasonality ("cc" means "cyclic cubic splines")
     s(time, bs = "cr", k = 10) +     # time cubic regression spline 
     s(salinity, bs = "cr", k = 10) +     # time cubic regression spline 
-    s(rank, bs = "cr", k = 4)+      # spatial cubic regression spline 
+    s(space_1D, bs = "cr", k = 4)+      # spatial cubic regression spline 
     s(path_id_f, bs = "re"),       # use the path as random effect
   data = d2,
   method = "REML",
@@ -472,9 +550,6 @@ summary(m3)
 draw(m3, residuals = TRUE, rug = FALSE)
 ```
 
-<<<<<<< Updated upstream:code/GAM/space_time_covariates_reg.rmd
 TODO, find better space correlation method M2 implement mixed effect in
-M1 hierarchical model in M3
-=======
-TODO, find better space correlation method M2 implement mixed effect in M1 hierarchical model in M3
->>>>>>> Stashed changes:code/space_time_covariates_reg.rmd
+M1 hierarchical model in M3. TODO, find better space correlation method
+M2 implement mixed effect in M1 hierarchical model in M3
