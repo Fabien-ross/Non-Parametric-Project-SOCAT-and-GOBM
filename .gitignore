@@ -10,3 +10,5 @@
 datasets/*.tsv
 datasets/*.nc
 
+datasets/gobm_xco2.csv
+datasets/gobm_xco2.csv
